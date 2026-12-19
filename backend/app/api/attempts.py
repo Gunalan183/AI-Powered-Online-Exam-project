@@ -51,6 +51,19 @@ def _get_attempt(attempt_id: str, user: dict) -> dict:
 
 
 def _deadline(attempt: dict, exam: dict) -> datetime:
+    """Get the deadline for an attempt.
+    
+    The end_time field is set when the attempt starts and represents the actual deadline.
+    This is the authoritative deadline that students see in their countdown timer.
+    """
+    # Use the stored end_time as the deadline (set at attempt creation)
+    end_time = attempt.get("end_time")
+    if end_time:
+        if isinstance(end_time, datetime):
+            return end_time if end_time.tzinfo else end_time.replace(tzinfo=timezone.utc)
+        # If end_time is somehow not a datetime, fall back to calculation
+    
+    # Fallback: calculate from start_time (should rarely happen)
     start = attempt["start_time"]
     if start.tzinfo is None:
         start = start.replace(tzinfo=timezone.utc)
@@ -171,7 +184,7 @@ def start_attempt(payload: AttemptStartRequest, user: dict = Depends(require_rol
         "exam_id": payload.exam_id,
         "student_id": user["id"],
         "start_time": now,
-        "end_time": deadline,  # scheduled deadline; actual end_time set on submit
+        "end_time": deadline,  # Authoritative deadline: start_time + duration_minutes
         "attempt_status": "in_progress",
         "face_verification_status": "pending",
         "trust_score": 100.0,

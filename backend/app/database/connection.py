@@ -11,7 +11,11 @@ def get_client() -> MongoClient:
     global _client
     if _client is None:
         settings = get_settings()
-        _client = MongoClient(settings.MONGODB_URI, serverSelectionTimeoutMS=5000)
+        _client = MongoClient(
+            settings.MONGODB_URI,
+            serverSelectionTimeoutMS=5000,
+            tz_aware=True,
+        )
     return _client
 
 
