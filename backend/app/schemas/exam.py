@@ -146,6 +146,7 @@ class SuspiciousEventOut(BaseModel):
     severity: str
     timestamp: datetime
     evidence_reference: str | None
+    metadata: dict[str, Any] | None = None
     review_status: ReviewStatus
     faculty_feedback: str | None
 

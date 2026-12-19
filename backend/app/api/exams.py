@@ -210,7 +210,7 @@ def assign_students(exam_id: str, student_ids: list[str], user: dict = Depends(g
     db = get_db()
     valid = [s for s in student_ids if ObjectId.is_valid(s)]
     existing = {
-        u["id"]
+        str(u["_id"])
         for u in db["users"].find({"_id": {"$in": [ObjectId(s) for s in valid]}, "role": "student"})
     }
     _assign_students(db, exam_id, list(existing))

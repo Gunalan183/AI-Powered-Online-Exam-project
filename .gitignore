@@ -20,6 +20,11 @@ ai_models/*.pt
 ai_models/*.pth
 ai_models/*.onnx
 ai_models/*.tflite
+ai_models/*.task
+backend/*.pt
+
+# Exam monitoring evidence (may contain webcam images)
+backend/storage/
 
 # OS / editor
 /nul

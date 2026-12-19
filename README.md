@@ -78,6 +78,23 @@ See `backend/.env.example`. Never commit `.env` files.
 | `MONGODB_URI` / `MONGODB_DB_NAME` | Database connection |
 | `CORS_ORIGINS` | Allowed frontend origins |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | JWT lifetime |
+| `YOLO_MODEL_NAME` / `YOLO_MODEL_PATH` | YOLOv8 weights location |
+| `YOLO_CONFIDENCE_THRESHOLD` | Minimum detection confidence |
+| `YOLO_TARGET_CLASSES` | COCO classes returned (`*` = all) |
+| `YOLO_DEVICE` / `YOLO_IMGSZ` | Inference device and input size |
+| `FACE_LANDMARKER_MODEL_NAME` / `FACE_LANDMARKER_MODEL_PATH` | FaceLandmarker `.task` weights location |
+| `GAZE_DEVIATION_THRESHOLD` / `GAZE_CONSECUTIVE_FRAMES` | Approximate gaze-deviation sensitivity |
+| `GAZE_CALIBRATION_*` | Per-attempt gaze baseline settings |
+| `HEAD_TURN_THRESHOLD_DEG` / `HEAD_TURN_CONSECUTIVE_FRAMES` | Head-turn sensitivity |
+| `EYE_ASPECT_RATIO_BLINK_THRESHOLD` | Eye-openness threshold for calibration |
+
+## AI model assets
+
+Model weights are stored in `ai_models/` and are not committed. YOLOv8 downloads `yolov8n.pt` automatically on first use. For MediaPipe gaze/head tracking, download the FaceLandmarker bundle once:
+
+```powershell
+curl -L -o ai_models/face_landmarker.task "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/latest/face_landmarker.task"
+```
 
 ## Development phases
 

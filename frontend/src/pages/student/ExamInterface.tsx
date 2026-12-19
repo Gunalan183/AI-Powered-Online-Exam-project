@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { AlertTriangle, CheckCircle2, Flag, Save } from 'lucide-react'
+import { AlertTriangle, Camera, CheckCircle2, Flag, Save, ShieldAlert } from 'lucide-react'
 import api from '../../services/api'
+import WebcamCapture from '../../components/WebcamCapture'
 import { Button, Card } from '../../components/ui'
 import type { Attempt, Question, StudentAnswer } from '../../types/exam'
 
@@ -25,6 +26,10 @@ export default function ExamInterface() {
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [camStatus, setCamStatus] = useState<string>('initializing')
+  const [camEvent, setCamEvent] = useState<string | null>(null)
+  const [camSummary, setCamSummary] = useState<string | null>(null)
+  const [gazeStatus, setGazeStatus] = useState<string | null>(null)
   const saveTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
   const submittedRef = useRef(false)
 
@@ -111,6 +116,47 @@ export default function ExamInterface() {
     }
   }
 
+  // Periodic frame check (~every 15s) — face identity + YOLOv8 object detection
+  const onFrame = useCallback(
+    (dataUrl: string) => {
+      api
+        .post(`/monitoring/frame-check`, { attempt_id: attemptId, frame: dataUrl })
+        .then((res) => {
+          const d = res.data as {
+            status: string
+            event_type?: string
+            face_status?: string
+            warnings?: { event_type?: string }[]
+            object_summary?: {
+              mobile_phone_count?: number
+              person_count?: number
+              detection_count?: number
+              error?: string
+            } | null
+            gaze_status?: string | null
+            gaze_baseline_ready?: boolean | null
+          }
+          setCamStatus(d.status)
+          setGazeStatus(d.gaze_status ?? null)
+          const flagged = d.warnings?.find((w) => w.event_type)
+          setCamEvent(flagged?.event_type ?? d.event_type ?? null)
+          const summary = d.object_summary
+          if (summary && !summary.error) {
+            setCamSummary(
+              `${summary.detection_count ?? 0} objects · ${summary.mobile_phone_count ?? 0} phones · ${summary.person_count ?? 0} persons`,
+            )
+            if ((summary.mobile_phone_count ?? 0) > 0) {
+              setCamEvent('MOBILE_PHONE_DETECTED')
+            }
+          } else {
+            setCamSummary(null)
+          }
+        })
+        .catch(() => setCamStatus('error'))
+    },
+    [attemptId],
+  )
+
   const q = questions[current]
   const state = q ? answers[q.id] : undefined
 
@@ -152,6 +198,32 @@ export default function ExamInterface() {
           <Button variant="danger" onClick={submit} disabled={submitting}>
             {submitting ? 'Submitting…' : 'Submit exam'}
           </Button>
+        </div>
+      </div>
+
+      {/* AI monitoring panel */}
+      <div className="mb-4 flex items-center gap-4 rounded-xl border border-slate-200 bg-white px-4 py-3 dark:border-slate-700 dark:bg-slate-900">
+        <WebcamCapture onCapture={onFrame} autoIntervalMs={15000} compact showPreview />
+        <div className="text-sm">
+          <p className="flex items-center gap-1.5 font-medium text-slate-900 dark:text-slate-100">
+            <Camera className="h-4 w-4 text-primary-600" /> AI proctoring active
+          </p>
+          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            {camStatus === 'verified' && <span className="text-emerald-600">Identity verified</span>}
+            {camStatus === 'warning' && <span className="text-amber-600">Warning: {camEvent?.replaceAll('_', ' ')}</span>}
+            {camStatus === 'unverified' && <span className="text-slate-500">Face not enrolled — monitoring scene only</span>}
+            {(camStatus === 'initializing' || camStatus === 'inactive') && <span>Camera initializing…</span>}
+            {camStatus === 'error' && <span className="text-red-500">Frame check failed</span>}
+          </p>
+          {camSummary && <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Scene: {camSummary}</p>}
+          {gazeStatus && (
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              Gaze: {gazeStatus === 'calibrating' ? 'calibrating baseline…' : gazeStatus === 'calibrated' ? 'baseline ready' : gazeStatus === 'ok' ? 'tracking active' : gazeStatus.replaceAll('_', ' ')}
+            </p>
+          )}
+          {camEvent && camStatus === 'warning' && (
+            <p className="mt-1 flex items-center gap-1 text-xs text-amber-600"><ShieldAlert className="h-3.5 w-3.5" /> Event logged for faculty review</p>
+          )}
         </div>
       </div>
 

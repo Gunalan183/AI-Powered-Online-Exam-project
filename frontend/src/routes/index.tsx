@@ -24,6 +24,7 @@ import StudentProfile from '../pages/student/StudentProfile'
 import FaceRegistration from '../pages/student/FaceRegistration'
 import AvailableExams from '../pages/student/AvailableExams'
 import ExamInstructions from '../pages/student/ExamInstructions'
+import FaceVerification from '../pages/student/FaceVerification'
 import ExamInterface from '../pages/student/ExamInterface'
 import ExamResults from '../pages/student/ExamResults'
 import ExamHistory from '../pages/student/ExamHistory'
@@ -73,6 +74,7 @@ export default function AppRoutes() {
             <Route path="/student/face-registration" element={<FaceRegistration />} />
             <Route path="/student/exams" element={<AvailableExams />} />
             <Route path="/student/exams/:examId/instructions" element={<ExamInstructions />} />
+            <Route path="/student/exams/:examId/verify" element={<FaceVerification />} />
             <Route path="/student/exams/:examId/take" element={<ExamInterface />} />
             <Route path="/student/results" element={<ExamResults />} />
             <Route path="/student/history" element={<ExamHistory />} />

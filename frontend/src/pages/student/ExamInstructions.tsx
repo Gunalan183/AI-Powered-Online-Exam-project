@@ -26,7 +26,7 @@ export default function ExamInstructions() {
     setError(null)
     try {
       const res = await api.post<Attempt>('/attempts/start', { exam_id: examId })
-      navigate(`/student/exams/${examId}/take?attempt=${res.data.id}`)
+      navigate(`/student/exams/${examId}/verify?attempt=${res.data.id}`)
     } catch (err: unknown) {
       const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail
       setError(detail ?? 'Could not start the exam')
