@@ -12,6 +12,8 @@ interface Props {
   /** Show the video preview. */
   showPreview?: boolean
   compact?: boolean
+  /** Button style for the capture action. */
+  captureVariant?: 'primary' | 'secondary' | 'danger' | 'ghost'
 }
 
 export default function WebcamCapture({
@@ -20,6 +22,7 @@ export default function WebcamCapture({
   autoIntervalMs = 0,
   showPreview = true,
   compact = false,
+  captureVariant = 'secondary',
 }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
@@ -86,7 +89,7 @@ export default function WebcamCapture({
       )}
       <canvas ref={canvasRef} className="hidden" />
       {!compact && (
-        <Button type="button" variant="secondary" onClick={capture} disabled={!ready} className="w-full">
+        <Button type="button" variant={captureVariant} onClick={capture} disabled={!ready} className="w-full">
           <Camera className="h-4 w-4" /> {captureLabel}
         </Button>
       )}

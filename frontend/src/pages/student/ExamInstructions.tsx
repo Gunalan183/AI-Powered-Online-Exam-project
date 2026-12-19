@@ -97,8 +97,9 @@ export default function ExamInstructions() {
         <ArrowLeft className="h-4 w-4" /> All examinations
       </button>
 
-      <div className="relative overflow-hidden rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-8">
+      <div className="relative overflow-hidden rounded-3xl border border-primary-200 bg-white p-6 shadow-sm dark:border-primary-900/50 dark:bg-slate-900 sm:p-8">
         <div className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-primary-500/10 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-20 -left-10 h-40 w-40 rounded-full bg-violet-500/10 blur-3xl" />
         <div className="relative">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="flex items-center gap-4">
@@ -139,6 +140,7 @@ export default function ExamInstructions() {
             value: `${exam.duration_minutes} min`,
             sub: 'Server-controlled timer',
             tile: 'from-blue-500/15 to-blue-600/15',
+            border: 'border-blue-200 dark:border-blue-900/50',
             iconColor: 'text-blue-600 dark:text-blue-400',
           },
           {
@@ -147,6 +149,7 @@ export default function ExamInstructions() {
             value: String(exam.total_marks),
             sub: exam.question_ids?.length ? `${exam.question_ids.length} questions` : undefined,
             tile: 'from-violet-500/15 to-violet-600/15',
+            border: 'border-violet-200 dark:border-violet-900/50',
             iconColor: 'text-violet-600 dark:text-violet-400',
           },
           {
@@ -155,13 +158,15 @@ export default function ExamInstructions() {
             value: exam.negative_marking > 0 ? `−${exam.negative_marking}` : 'None',
             sub: exam.negative_marking > 0 ? 'per wrong answer' : 'No penalty',
             tile: exam.negative_marking > 0 ? 'from-red-500/15 to-red-600/15' : 'from-emerald-500/15 to-emerald-600/15',
+            border: exam.negative_marking > 0 ? 'border-red-200 dark:border-red-900/50' : 'border-emerald-200 dark:border-emerald-900/50',
             iconColor: exam.negative_marking > 0 ? 'text-red-600 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400',
           },
         ].map((s) => (
           <div
             key={s.label}
-            className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
+            className={`relative overflow-hidden rounded-2xl border bg-white p-4 shadow-sm transition-shadow hover:shadow-md dark:bg-slate-900 ${s.border}`}
           >
+            <div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${s.tile.replace('/15', '')}`} />
             <div className="flex items-center gap-3">
               <div className={`flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br ${s.tile}`}>
                 <s.icon className={`h-5 w-5 ${s.iconColor}`} />
@@ -177,19 +182,19 @@ export default function ExamInstructions() {
       </div>
 
       {/* Rules */}
-      <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+      <section className="mt-6 rounded-2xl border border-cyan-200 bg-white p-6 shadow-sm dark:border-cyan-900/50 dark:bg-slate-900">
         <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
-          <ShieldCheck className="h-4 w-4 text-primary-600 dark:text-primary-400" /> Exam rules
+          <ShieldCheck className="h-4 w-4 text-cyan-600 dark:text-cyan-400" /> Exam rules
         </h2>
-        <ul className="mt-4 space-y-3">
+        <ul className="mt-4 grid gap-3 sm:grid-cols-2">
           {[
-            { icon: Timer, color: 'text-amber-500', text: 'The exam is timed from the moment you start. The countdown is server-controlled — refreshing won\u2019t pause it.' },
-            { icon: Camera, color: 'text-primary-600 dark:text-primary-400', text: 'Your webcam is monitored by AI during the exam: face verification, phone/object detection, and approximate gaze & head tracking.' },
-            { icon: CheckCircle2, color: 'text-emerald-500', text: 'Answers save automatically as you go. You get one attempt per exam.' },
-            { icon: AlertTriangle, color: 'text-amber-500', text: 'The exam auto-submits when time expires. Keep this tab focused — switching tabs is logged.' },
+            { icon: Timer, color: 'text-amber-500', bg: 'bg-amber-50 dark:bg-amber-950/40', text: 'The exam is timed from the moment you start. The countdown is server-controlled — refreshing won\u2019t pause it.' },
+            { icon: Camera, color: 'text-primary-600 dark:text-primary-400', bg: 'bg-primary-50 dark:bg-primary-950/40', text: 'Your webcam is monitored by AI during the exam: face verification, phone/object detection, and approximate gaze & head tracking.' },
+            { icon: CheckCircle2, color: 'text-emerald-500', bg: 'bg-emerald-50 dark:bg-emerald-950/40', text: 'Answers save automatically as you go. You get one attempt per exam.' },
+            { icon: AlertTriangle, color: 'text-amber-500', bg: 'bg-amber-50 dark:bg-amber-950/40', text: 'The exam auto-submits when time expires. Keep this tab focused — switching tabs is logged.' },
           ].map((r, i) => (
-            <li key={i} className="flex items-start gap-3 text-sm text-slate-600 dark:text-slate-400">
-              <span className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-100 dark:bg-slate-800`}>
+            <li key={i} className="flex items-start gap-3 rounded-xl border border-slate-100 bg-slate-50/50 p-3 text-sm text-slate-600 dark:border-slate-800 dark:bg-slate-800/30 dark:text-slate-400">
+              <span className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${r.bg}`}>
                 <r.icon className={`h-3.5 w-3.5 ${r.color}`} />
               </span>
               {r.text}

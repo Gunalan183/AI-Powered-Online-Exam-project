@@ -1,9 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { AlertTriangle, Camera, CheckCircle2, Flag, Save, ShieldAlert } from 'lucide-react'
+import {
+  AlertTriangle,
+  Award,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Eye,
+  Flag,
+  GraduationCap,
+  Loader2,
+  Save,
+  Send,
+  ShieldAlert,
+  ShieldCheck,
+  Timer,
+} from 'lucide-react'
 import api from '../../services/api'
 import WebcamCapture from '../../components/WebcamCapture'
-import { Button, Card } from '../../components/ui'
 import type { Attempt, Question, StudentAnswer } from '../../types/exam'
 
 interface AnswerState {
@@ -11,6 +25,22 @@ interface AnswerState {
   flagged: boolean
   saved: boolean
   saving: boolean
+}
+
+const OPTION_COLORS = [
+  { ring: 'border-blue-300 bg-blue-50/60', badge: 'bg-blue-500', text: 'text-blue-700' },
+  { ring: 'border-violet-300 bg-violet-50/60', badge: 'bg-violet-500', text: 'text-violet-700' },
+  { ring: 'border-emerald-300 bg-emerald-50/60', badge: 'bg-emerald-500', text: 'text-emerald-700' },
+  { ring: 'border-amber-300 bg-amber-50/60', badge: 'bg-amber-500', text: 'text-amber-700' },
+]
+
+const CAM_STATUS: Record<string, { label: string; cls: string }> = {
+  verified: { label: 'Identity verified', cls: 'text-emerald-600' },
+  warning: { label: 'Warning', cls: 'text-amber-600' },
+  unverified: { label: 'Face not enrolled — monitoring scene only', cls: 'text-slate-500' },
+  initializing: { label: 'Camera initializing…', cls: 'text-slate-400' },
+  inactive: { label: 'Camera initializing…', cls: 'text-slate-400' },
+  error: { label: 'Frame check failed', cls: 'text-red-500' },
 }
 
 export default function ExamInterface() {
@@ -193,145 +223,263 @@ export default function ExamInterface() {
   )
 
   const fmt = (s: number) => `${String(Math.floor(s / 3600)).padStart(2, '0')}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
+  const progressPct = questions.length ? Math.round((answeredCount / questions.length) * 100) : 0
+  const lowTime = secondsLeft !== null && secondsLeft < 300
 
-  if (error) return <p className="text-sm text-red-600">{error}</p>
+  if (error) {
+    return (
+      <div className="mx-auto max-w-lg rounded-2xl border border-red-200 bg-red-50 p-6 text-center">
+        <ShieldAlert className="mx-auto h-8 w-8 text-red-500" />
+        <p className="mt-2 text-sm font-medium text-red-700">{error}</p>
+        <button onClick={() => navigate('/student/exams')} className="mt-4 rounded-xl bg-red-600 px-5 py-2 text-sm font-semibold text-white hover:bg-red-700">
+          Back to exams
+        </button>
+      </div>
+    )
+  }
   if (!attempt || questions.length === 0) {
-    return <p className="text-sm text-slate-500">Loading exam…</p>
+    return (
+      <div className="flex items-center justify-center py-24">
+        <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-6 py-4 text-sm text-slate-500 shadow-sm">
+          <Loader2 className="h-4 w-4 animate-spin text-primary-600" /> Loading exam…
+        </div>
+      </div>
+    )
   }
 
   // Map displayed option index back to original index for randomized options
   const toOriginalIndex = (displayed: number) => (q?.option_map ? q.option_map[displayed] : displayed)
 
+  const camInfo = CAM_STATUS[camStatus] ?? CAM_STATUS.initializing
+
   return (
     <div className="flex min-h-[calc(100vh-8rem)] flex-col">
       {/* Header */}
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 dark:border-slate-700 dark:bg-slate-900">
-        <div>
-          <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">Exam in progress</p>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            {answeredCount}/{questions.length} answered · {flaggedCount} marked for review
-          </p>
-        </div>
-        <div className="flex items-center gap-4">
-          {state?.saving && <span className="flex items-center gap-1 text-xs text-slate-400"><Save className="h-3.5 w-3.5" /> Saving…</span>}
-          {state?.saved && !state.saving && <span className="flex items-center gap-1 text-xs text-emerald-600"><CheckCircle2 className="h-3.5 w-3.5" /> Saved</span>}
-          <span className={`font-mono text-lg font-bold ${secondsLeft !== null && secondsLeft < 300 ? 'text-red-600' : 'text-slate-900 dark:text-slate-100'}`}>
-            {secondsLeft !== null ? fmt(secondsLeft) : '--:--'}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary-200 bg-white px-5 py-3.5 shadow-sm dark:border-primary-900/50 dark:bg-slate-900">
+        <div className="flex items-center gap-3">
+          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-primary-500 to-violet-600 text-white shadow-md">
+            <GraduationCap className="h-5 w-5" />
           </span>
-          <Button variant="danger" onClick={submit} disabled={submitting}>
+          <div>
+            <p className="text-sm font-bold text-slate-900 dark:text-slate-100">Exam in progress</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {answeredCount}/{questions.length} answered · {flaggedCount} marked for review
+            </p>
+          </div>
+          {/* Progress bar */}
+          <div className="ml-3 hidden w-32 sm:block">
+            <div className="h-1.5 overflow-hidden rounded-full bg-slate-100">
+              <div className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 transition-all" style={{ width: `${progressPct}%` }} />
+            </div>
+            <p className="mt-1 text-[10px] font-semibold text-slate-400">{progressPct}% complete</p>
+          </div>
+        </div>
+        <div className="flex items-center gap-3">
+          {(state?.saving || state?.saved) && (
+            <span className={`flex items-center gap-1 text-xs font-medium ${state.saving ? 'text-slate-400' : 'text-emerald-600'}`}>
+              {state.saving ? <><Save className="h-3.5 w-3.5 animate-pulse" /> Saving…</> : <><CheckCircle2 className="h-3.5 w-3.5" /> Saved</>}
+            </span>
+          )}
+          <div className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 font-mono text-sm font-bold ${
+            lowTime ? 'bg-red-100 text-red-700 animate-pulse' : 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-200'
+          }`}>
+            <Timer className={`h-4 w-4 ${lowTime ? 'text-red-500' : 'text-primary-600'}`} />
+            {secondsLeft !== null ? fmt(secondsLeft) : '--:--'}
+          </div>
+          <button
+            onClick={submit}
+            disabled={submitting}
+            className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-red-500 to-rose-600 px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-red-600/25 transition-all hover:brightness-110 disabled:opacity-50"
+          >
+            {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
             {submitting ? 'Submitting…' : 'Submit exam'}
-          </Button>
+          </button>
         </div>
       </div>
 
-      {/* AI monitoring panel */}
-      <div className="mb-4 flex items-center gap-4 rounded-xl border border-slate-200 bg-white px-4 py-3 dark:border-slate-700 dark:bg-slate-900">
-        <WebcamCapture onCapture={onFrame} autoIntervalMs={15000} compact showPreview />
-        <div className="text-sm">
-          <p className="flex items-center gap-1.5 font-medium text-slate-900 dark:text-slate-100">
-            <Camera className="h-4 w-4 text-primary-600" /> AI proctoring active
+      {/* AI monitoring strip */}
+      <div className="mb-4 flex items-center gap-4 rounded-2xl border border-emerald-200 bg-white px-4 py-3 shadow-sm dark:border-emerald-900/50 dark:bg-slate-900">
+        <div className="shrink-0 rounded-xl bg-slate-950 p-1">
+          <WebcamCapture onCapture={onFrame} autoIntervalMs={15000} compact showPreview />
+        </div>
+        <div className="min-w-0 text-sm">
+          <p className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-slate-100">
+            <ShieldCheck className="h-4 w-4 text-emerald-600" /> AI proctoring active
+            <span className="ml-1 inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" /> LIVE
+            </span>
           </p>
-          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            {camStatus === 'verified' && <span className="text-emerald-600">Identity verified</span>}
-            {camStatus === 'warning' && <span className="text-amber-600">Warning: {camEvent?.replaceAll('_', ' ')}</span>}
-            {camStatus === 'unverified' && <span className="text-slate-500">Face not enrolled — monitoring scene only</span>}
-            {(camStatus === 'initializing' || camStatus === 'inactive') && <span>Camera initializing…</span>}
-            {camStatus === 'error' && <span className="text-red-500">Frame check failed</span>}
+          <p className="mt-0.5 text-xs">
+            <span className={camInfo.cls}>
+              {camStatus === 'warning' ? `${camInfo.label}: ${camEvent?.replaceAll('_', ' ')}` : camInfo.label}
+            </span>
+            {gazeStatus && (
+              <span className="text-slate-400">
+                {' · '}Gaze: {gazeStatus === 'calibrating' ? 'calibrating…' : gazeStatus === 'calibrated' ? 'baseline ready' : gazeStatus === 'ok' ? 'tracking' : gazeStatus.replaceAll('_', ' ')}
+              </span>
+            )}
           </p>
           {camSummary && <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Scene: {camSummary}</p>}
-          {gazeStatus && (
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              Gaze: {gazeStatus === 'calibrating' ? 'calibrating baseline…' : gazeStatus === 'calibrated' ? 'baseline ready' : gazeStatus === 'ok' ? 'tracking active' : gazeStatus.replaceAll('_', ' ')}
-            </p>
-          )}
           {camEvent && camStatus === 'warning' && (
-            <p className="mt-1 flex items-center gap-1 text-xs text-amber-600"><ShieldAlert className="h-3.5 w-3.5" /> Event logged for faculty review</p>
+            <p className="mt-1 flex items-center gap-1 text-xs font-medium text-amber-600">
+              <ShieldAlert className="h-3.5 w-3.5" /> Event logged for faculty review
+            </p>
           )}
         </div>
       </div>
 
-      {secondsLeft !== null && secondsLeft < 300 && (
-        <div className="mb-4 flex items-center gap-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">
+      {lowTime && (
+        <div className="mb-4 flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-medium text-red-700 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300">
           <AlertTriangle className="h-4 w-4" /> Less than 5 minutes remaining — the exam will auto-submit at 0:00.
         </div>
       )}
 
       <div className="flex flex-1 gap-6">
         {/* Question panel */}
-        <Card className="flex-1">
-          <div className="mb-4 flex items-center justify-between">
-            <p className="text-xs font-medium uppercase text-slate-400">Question {current + 1} of {questions.length}</p>
-            <button onClick={() => toggleFlag(q)} className={`flex items-center gap-1 text-xs font-medium ${state?.flagged ? 'text-amber-600' : 'text-slate-400 hover:text-amber-600'}`}>
-              <Flag className="h-3.5 w-3.5" /> {state?.flagged ? 'Unmark review' : 'Mark for review'}
-            </button>
-          </div>
-          <h2 className="text-lg font-medium text-slate-900 dark:text-slate-100">{q.text}</h2>
-          <p className="mt-1 text-xs text-slate-400">{q.marks} marks</p>
-
-          <div className="mt-6 space-y-3">
-            {q.type === 'mcq' && q.options?.map((opt, i) => {
-              const selected = state?.answer === toOriginalIndex(i)
-              return (
+        <div className="flex-1 overflow-hidden rounded-2xl border border-primary-200 bg-white shadow-sm dark:border-primary-900/50 dark:bg-slate-900">
+          <div className="border-b border-slate-100 px-6 py-4 dark:border-slate-800">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="rounded-lg bg-primary-100 px-2.5 py-1 text-xs font-bold text-primary-700 dark:bg-primary-950 dark:text-primary-300">
+                  Q{current + 1}
+                </span>
+                <span className="text-xs font-medium uppercase tracking-wider text-slate-400">
+                  of {questions.length}
+                </span>
+              </div>
+              <div className="flex items-center gap-3">
+                <span className="inline-flex items-center gap-1 rounded-full bg-violet-50 px-2.5 py-1 text-xs font-semibold text-violet-700 dark:bg-violet-950/60 dark:text-violet-300">
+                  <Award className="h-3 w-3" /> {q.marks} marks
+                </span>
                 <button
-                  key={i}
-                  onClick={() => updateAnswer(q, toOriginalIndex(i))}
-                  className={`flex w-full items-center gap-3 rounded-lg border px-4 py-3 text-left text-sm transition-colors ${
-                    selected
-                      ? 'border-primary-600 bg-primary-50 text-primary-800 dark:bg-primary-950 dark:text-primary-200'
-                      : 'border-slate-200 text-slate-700 hover:border-slate-300 dark:border-slate-700 dark:text-slate-300'
+                  onClick={() => toggleFlag(q)}
+                  className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold transition-colors ${
+                    state?.flagged ? 'bg-amber-100 text-amber-700' : 'text-slate-400 hover:bg-slate-100 hover:text-amber-600'
                   }`}
                 >
-                  <span className={`flex h-5 w-5 items-center justify-center rounded-full border text-xs ${selected ? 'border-primary-600 bg-primary-600 text-white' : 'border-slate-300'}`}>
-                    {String.fromCharCode(65 + i)}
-                  </span>
-                  {opt}
+                  <Flag className="h-3 w-3" /> {state?.flagged ? 'Flagged' : 'Mark for review'}
                 </button>
-              )
-            })}
-            {q.type === 'descriptive' && (
-              <textarea
-                rows={8}
-                value={typeof state?.answer === 'string' ? state.answer : ''}
-                onChange={(e) => updateAnswer(q, e.target.value)}
-                placeholder="Type your answer…"
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
-              />
-            )}
+              </div>
+            </div>
           </div>
 
-          <div className="mt-8 flex justify-between">
-            <Button variant="secondary" disabled={current === 0} onClick={() => setCurrent((c) => c - 1)}>Previous</Button>
-            <Button variant="secondary" disabled={current === questions.length - 1} onClick={() => setCurrent((c) => c + 1)}>Next</Button>
+          <div className="p-6">
+            <h2 className="text-lg font-semibold leading-relaxed text-slate-900 dark:text-slate-100">{q.text}</h2>
+            <p className="mt-1 text-xs font-medium uppercase tracking-wider text-slate-400">
+              {q.type === 'mcq' ? 'Multiple choice' : 'Descriptive answer'}
+            </p>
+
+            <div className="mt-6 space-y-3">
+              {q.type === 'mcq' && q.options?.map((opt, i) => {
+                const selected = state?.answer === toOriginalIndex(i)
+                const c = OPTION_COLORS[i % OPTION_COLORS.length]
+                return (
+                  <button
+                    key={i}
+                    onClick={() => updateAnswer(q, toOriginalIndex(i))}
+                    className={`flex w-full items-center gap-3 rounded-xl border-2 px-4 py-3.5 text-left text-sm font-medium transition-all ${
+                      selected
+                        ? `${c.ring} shadow-sm`
+                        : 'border-slate-200 text-slate-700 hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold text-white transition-colors ${
+                      selected ? c.badge : 'bg-slate-200 text-slate-500'
+                    }`}>
+                      {String.fromCharCode(65 + i)}
+                    </span>
+                    <span className={selected ? c.text : ''}>{opt}</span>
+                    {selected && <CheckCircle2 className={`ml-auto h-4 w-4 ${c.badge.replace('bg-', 'text-')}`} />}
+                  </button>
+                )
+              })}
+              {q.type === 'descriptive' && (
+                <div className="relative">
+                  <textarea
+                    rows={9}
+                    value={typeof state?.answer === 'string' ? state.answer : ''}
+                    onChange={(e) => updateAnswer(q, e.target.value)}
+                    placeholder="Type your answer here…"
+                    className="w-full resize-y rounded-xl border-2 border-slate-200 bg-slate-50/50 px-4 py-3 text-sm leading-relaxed transition-all focus:border-primary-400 focus:bg-white focus:outline-none focus:ring-4 focus:ring-primary-500/10 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-100"
+                  />
+                  <span className="absolute bottom-3 right-3 text-[10px] font-medium text-slate-400">
+                    {typeof state?.answer === 'string' ? state.answer.length : 0} chars
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <div className="mt-8 flex items-center justify-between border-t border-slate-100 pt-5 dark:border-slate-800">
+              <button
+                onClick={() => setCurrent((c) => c - 1)}
+                disabled={current === 0}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 transition-all hover:border-slate-300 hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+              >
+                <ChevronLeft className="h-4 w-4" /> Previous
+              </button>
+              <span className="text-xs text-slate-400">Answers save automatically</span>
+              {current === questions.length - 1 ? (
+                <button
+                  onClick={submit}
+                  disabled={submitting}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-emerald-600/25 transition-all hover:brightness-110 disabled:opacity-50"
+                >
+                  {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                  Finish &amp; submit
+                </button>
+              ) : (
+                <button
+                  onClick={() => setCurrent((c) => c + 1)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-primary-500 to-violet-600 px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-primary-600/25 transition-all hover:brightness-110"
+                >
+                  Next <ChevronRight className="h-4 w-4" />
+                </button>
+              )}
+            </div>
           </div>
-        </Card>
+        </div>
 
         {/* Palette */}
-        <Card className="w-56 shrink-0 self-start">
-          <h3 className="mb-3 text-sm font-semibold text-slate-900 dark:text-slate-100">Questions</h3>
-          <div className="grid grid-cols-5 gap-2">
+        <div className="w-60 shrink-0 self-start overflow-hidden rounded-2xl border border-violet-200 bg-white shadow-sm dark:border-violet-900/50 dark:bg-slate-900">
+          <div className="border-b border-violet-100 bg-gradient-to-r from-violet-50 to-white px-4 py-3 dark:border-violet-900/40 dark:from-violet-950/40">
+            <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
+              <Eye className="h-4 w-4 text-violet-600" /> Question palette
+            </h3>
+            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100">
+              <div className="h-full rounded-full bg-gradient-to-r from-violet-500 to-fuchsia-500 transition-all" style={{ width: `${progressPct}%` }} />
+            </div>
+            <p className="mt-1 text-[10px] font-semibold text-slate-400">{answeredCount}/{questions.length} answered</p>
+          </div>
+          <div className="grid grid-cols-5 gap-2 p-4">
             {questions.map((qq, i) => {
               const s = answers[qq.id]
               const answered = s?.answer !== undefined && s?.answer !== null && s?.answer !== ''
               const cls = i === current
-                ? 'bg-primary-600 text-white'
+                ? 'bg-gradient-to-br from-primary-500 to-violet-600 text-white shadow-md shadow-primary-600/30 scale-105'
                 : s?.flagged
-                  ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                  ? 'bg-amber-100 text-amber-800 ring-1 ring-amber-300 dark:bg-amber-950 dark:text-amber-300'
                   : answered
-                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                    ? 'bg-emerald-100 text-emerald-800 ring-1 ring-emerald-300 dark:bg-emerald-950 dark:text-emerald-300'
+                    : 'bg-slate-100 text-slate-500 ring-1 ring-slate-200 dark:bg-slate-800 dark:text-slate-400'
               return (
-                <button key={qq.id} onClick={() => setCurrent(i)} className={`flex h-9 items-center justify-center rounded-lg text-sm font-medium ${cls}`}>
+                <button
+                  key={qq.id}
+                  onClick={() => setCurrent(i)}
+                  title={s?.flagged ? 'Marked for review' : answered ? 'Answered' : 'Not answered'}
+                  className={`flex h-9 items-center justify-center rounded-lg text-sm font-bold transition-all hover:scale-105 ${cls}`}
+                >
                   {i + 1}
                 </button>
               )
             })}
           </div>
-          <div className="mt-4 space-y-1 text-xs text-slate-500 dark:text-slate-400">
-            <p><span className="inline-block h-3 w-3 rounded bg-emerald-200" /> Answered</p>
-            <p><span className="inline-block h-3 w-3 rounded bg-amber-200" /> Marked for review</p>
-            <p><span className="inline-block h-3 w-3 rounded bg-slate-200" /> Not answered</p>
+          <div className="space-y-1.5 border-t border-slate-100 px-4 py-3 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
+            <p className="flex items-center gap-2"><span className="h-3 w-3 rounded bg-emerald-400" /> Answered</p>
+            <p className="flex items-center gap-2"><span className="h-3 w-3 rounded bg-amber-400" /> Marked for review</p>
+            <p className="flex items-center gap-2"><span className="h-3 w-3 rounded bg-slate-300" /> Not answered</p>
+            <p className="flex items-center gap-2"><span className="h-3 w-3 rounded bg-gradient-to-br from-primary-500 to-violet-600" /> Current</p>
           </div>
-        </Card>
+        </div>
       </div>
     </div>
   )

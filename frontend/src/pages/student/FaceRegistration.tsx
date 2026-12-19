@@ -56,7 +56,7 @@ export default function FaceRegistration() {
   if (status === 'done') {
     return (
       <div className="mx-auto flex min-h-[60vh] max-w-lg items-center">
-        <div className="relative w-full overflow-hidden rounded-3xl border border-slate-200 bg-white p-10 text-center shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <div className="relative w-full overflow-hidden rounded-3xl border border-emerald-200 bg-white p-10 text-center shadow-sm dark:border-emerald-900/50 dark:bg-slate-900">
           <div className="pointer-events-none absolute -top-20 left-1/2 h-48 w-72 -translate-x-1/2 rounded-full bg-emerald-400/20 blur-3xl" />
           <div className="relative">
             <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-emerald-50 ring-8 ring-emerald-50/50 dark:bg-emerald-950/60 dark:ring-emerald-950/40">
@@ -136,7 +136,7 @@ export default function FaceRegistration() {
 
       <div className="grid gap-6 lg:grid-cols-[1.2fr_1fr]">
         {/* Camera panel */}
-        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+        <section className="overflow-hidden rounded-2xl border border-primary-200 bg-white shadow-sm dark:border-primary-900/50 dark:bg-slate-900">
           <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5 dark:border-slate-800">
             <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
               <Camera className="h-4 w-4 text-primary-600 dark:text-primary-400" /> Live camera
@@ -168,7 +168,7 @@ export default function FaceRegistration() {
         </section>
 
         {/* Samples + consent panel */}
-        <section className="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+        <section className="flex flex-col rounded-2xl border border-emerald-200 bg-white p-5 shadow-sm dark:border-emerald-900/50 dark:bg-slate-900">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Captured samples</h2>
             {frames.length > 0 && (
