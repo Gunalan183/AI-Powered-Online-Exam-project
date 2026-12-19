@@ -163,9 +163,9 @@ export default function ResultsAnalytics() {
             ))}
           </div>
 
-          <div className="grid gap-6 lg:grid-cols-5">
+          <div className="grid gap-6 lg:grid-cols-3">
             {/* Analytics column */}
-            <div className="space-y-6 lg:col-span-2">
+            <div className="space-y-6 lg:col-span-3 lg:grid lg:grid-cols-3 lg:gap-6 lg:space-y-0">
               {/* Score range */}
               <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
                 <div className="border-b border-slate-100 bg-gradient-to-r from-emerald-50 to-white px-5 py-3.5">

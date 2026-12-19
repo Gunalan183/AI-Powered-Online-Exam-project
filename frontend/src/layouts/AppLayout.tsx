@@ -196,19 +196,24 @@ export default function AppLayout() {
           <button
             onClick={handleLogout}
             title="Sign out"
-            className="flex w-full items-center justify-center rounded-lg py-2 text-slate-400 transition-colors hover:bg-white/10 hover:text-white"
+            className="flex w-full items-center justify-center rounded-lg py-2 text-slate-400 transition-colors hover:bg-red-500/15 hover:text-red-400"
           >
             <LogOut className="h-4 w-4" />
           </button>
         ) : (
           <>
-            <div className="mb-2 px-3 py-2">
-              <p className="truncate text-sm font-medium text-white">{user?.name}</p>
-              <p className="text-xs capitalize text-slate-400">{user?.role}</p>
+            <div className="mb-2 flex items-center gap-3 rounded-xl border border-white/10 bg-white/5 px-3 py-2.5">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-primary-500 to-violet-600 text-xs font-bold text-white shadow-md">
+                {user?.name?.split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase()}
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold text-white">{user?.name}</p>
+                <p className="text-[11px] font-medium capitalize text-primary-300">{user?.role}</p>
+              </div>
             </div>
             <button
               onClick={handleLogout}
-              className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-slate-400 transition-colors hover:bg-white/10 hover:text-white"
+              className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-slate-400 transition-all hover:bg-red-500/15 hover:text-red-400"
             >
               <LogOut className="h-4 w-4" />
               Sign out
