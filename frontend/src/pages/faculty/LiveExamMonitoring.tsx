@@ -33,7 +33,43 @@ interface LiveData {
   active_attempts: number
   submitted: number
   students: LiveStudent[]
-  recent_events: { id: string; event_type: string; severity: string; timestamp: string; student_id: string }[]
+  recent_events: {
+    id: string
+    event_type: string
+    severity: string
+    timestamp: string
+    student_id: string
+    attempt_id?: string
+    evidence_reference?: string | null
+  }[]
+}
+
+function EvidenceThumb({ eventId }: { eventId: string }) {
+  const [url, setUrl] = useState<string | null>(null)
+
+  useEffect(() => {
+    let objectUrl: string | null = null
+    let cancelled = false
+    api
+      .get(`/monitoring/evidence/${eventId}`, { responseType: 'blob' })
+      .then((res) => {
+        if (cancelled) return
+        objectUrl = URL.createObjectURL(res.data)
+        setUrl(objectUrl)
+      })
+      .catch(() => setUrl(null))
+    return () => {
+      cancelled = true
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
+    }
+  }, [eventId])
+
+  if (!url) return null
+  return (
+    <a href={url} target="_blank" rel="noreferrer" className="mt-2 block overflow-hidden rounded-lg border border-slate-200">
+      <img src={url} alt="Event evidence" className="max-h-28 w-full object-cover" />
+    </a>
+  )
 }
 
 const STATUS_META: Record<string, { label: string; dot: string; pill: string }> = {
@@ -323,7 +359,15 @@ export default function LiveExamMonitoring() {
                           {e.severity}
                         </span>
                       </div>
-                      <p className="mt-1 text-slate-500">{new Date(e.timestamp).toLocaleTimeString()}</p>
+                      <p className="mt-1 flex items-center gap-1.5 text-slate-500">
+                        <Clock className="h-3 w-3" /> {new Date(e.timestamp).toLocaleTimeString()}
+                        {e.evidence_reference && (
+                          <span className="ml-auto inline-flex items-center gap-0.5 rounded bg-slate-800/5 px-1.5 py-0.5 text-[9px] font-bold uppercase text-slate-500">
+                            <Camera className="h-2.5 w-2.5" /> evidence
+                          </span>
+                        )}
+                      </p>
+                      {e.evidence_reference && <EvidenceThumb eventId={e.id} />}
                     </div>
                   ))
                 )}

@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api import attempts, consent, exams, face, monitoring, notifications, results
+from app.api.settings import router as settings_router
 from app.api.auth import router as auth_router, users_router
 from app.api.health import router as health_router
 from app.core.config import get_settings
@@ -48,6 +49,7 @@ def create_app() -> FastAPI:
     app.include_router(notifications.router, prefix="/api")
     app.include_router(face.router, prefix="/api")
     app.include_router(consent.router, prefix="/api")
+    app.include_router(settings_router, prefix="/api")
 
     @app.get("/")
     def root() -> dict:

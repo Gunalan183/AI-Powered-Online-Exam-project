@@ -48,15 +48,28 @@ _WEIGHT_SETTING_NAMES = {
 
 
 def penalty_weights() -> dict[str, float]:
-    """Configured penalty weights (points deducted per validated event)."""
+    """Configured penalty weights (points deducted per validated event).
+
+    Env defaults, overridden by any admin-saved values in platform_settings.
+    """
+    from app.services import platform_settings
+
     settings = get_settings()
     weights = dict(DEFAULT_PENALTY_WEIGHTS)
     for event_type, setting_name in _WEIGHT_SETTING_NAMES.items():
         weights[event_type] = float(getattr(settings, setting_name, weights[event_type]))
+    for event_type, value in platform_settings.get_overrides()["penalty_weights"].items():
+        if event_type in weights:
+            weights[event_type] = float(value)
     return weights
 
 
 def score_cooldown_seconds() -> int:
+    from app.services import platform_settings
+
+    override = platform_settings.get_overrides()["trust_cooldown_seconds"]
+    if override is not None:
+        return int(override)
     return int(get_settings().TRUST_SCORE_COOLDOWN_SECONDS)
 
 
@@ -73,9 +86,12 @@ def initial_trust_score(attempt_id: str) -> dict[str, Any]:
 
 
 def risk_level(score: float) -> str:
-    if score >= 80:
+    from app.services import platform_settings
+
+    thresholds = platform_settings.risk_thresholds()
+    if score >= thresholds["low_min"]:
         return "LOW"
-    if score >= 50:
+    if score >= thresholds["moderate_min"]:
         return "MODERATE"
     return "HIGH"
 

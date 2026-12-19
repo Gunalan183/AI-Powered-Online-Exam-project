@@ -72,6 +72,11 @@ def create_event(payload: SuspiciousEventCreate, user: dict = Depends(get_curren
     if user["role"] == "student" and attempt["student_id"] != user["id"]:
         raise HTTPException(status_code=403, detail="Not your attempt")
 
+    from app.services import platform_settings
+
+    if not platform_settings.is_event_type_enabled(payload.event_type):
+        raise HTTPException(status_code=403, detail="This event type is disabled by the administrator")
+
     doc = {
         "exam_id": payload.exam_id,
         "attempt_id": payload.attempt_id,
@@ -223,6 +228,11 @@ def report_client_event(
     if payload.event_type not in CLIENT_EVENT_TYPES:
         raise HTTPException(status_code=400, detail="Unsupported client event type")
 
+    from app.services import platform_settings
+
+    if not platform_settings.is_event_type_enabled(payload.event_type):
+        return {"status": "disabled", "event_type": payload.event_type}
+
     attempt = _load_attempt_for_check(attempt_id, user)
     db = get_db()
     cooldown = get_settings().CLIENT_EVENT_COOLDOWN_SECONDS
@@ -322,12 +332,17 @@ def _record_event(
     cooldown_seconds: int = FACE_EVENT_COOLDOWN_SECONDS,
     evidence_reference: str | None = None,
     metadata: dict | None = None,
+    evidence_jpeg: bytes | None = None,
 ) -> dict:
     """Insert a PENDING suspicious event unless one of the same type was
     recorded for this attempt within the cooldown window."""
     from datetime import timedelta
 
+    from app.services import platform_settings
     from app.services.trust import recompute_trust_score
+
+    if not platform_settings.is_event_type_enabled(event_type):
+        return {"status": "disabled", "event_type": event_type}
 
     db = get_db()
     cutoff = utcnow() - timedelta(seconds=cooldown_seconds)
@@ -340,6 +355,11 @@ def _record_event(
     )
     if recent:
         return {"status": "warning", "event_type": event_type, "deduplicated": True}
+
+    # Persist the evidence frame only when a new event is actually recorded,
+    # so cooldown-deduplicated checks don't fill the evidence store.
+    if evidence_reference is None and evidence_jpeg is not None:
+        evidence_reference = _save_evidence(str(attempt["_id"]), evidence_jpeg)
 
     doc = {
         "exam_id": attempt["exam_id"],
@@ -413,7 +433,6 @@ def frame_check(payload: FrameCheckRequest, user: dict = Depends(get_current_use
         return {"status": "error", "detail": "undecodable_frame"}
 
     warnings: list[dict] = []
-    evidence_ref = None
     object_summary = None
 
     # ---- Object detection (YOLOv8) ----
@@ -441,8 +460,8 @@ def frame_check(payload: FrameCheckRequest, user: dict = Depends(get_current_use
             "detections": monitored_detections,
         }
 
-        if object_events and det.get("annotated_jpeg"):
-            evidence_ref = _save_evidence(payload.attempt_id, det["annotated_jpeg"])
+        # Prefer the annotated overlay as evidence; fall back to the raw frame.
+        object_evidence = det.get("annotated_jpeg") or raw
 
         for etype, sev, conf in object_events:
             warnings.append(
@@ -451,8 +470,8 @@ def frame_check(payload: FrameCheckRequest, user: dict = Depends(get_current_use
                     etype,
                     sev,
                     conf,
-                    evidence_reference=evidence_ref,
                     metadata=object_metadata,
+                    evidence_jpeg=object_evidence,
                 )
             )
     except Exception:
@@ -468,10 +487,10 @@ def frame_check(payload: FrameCheckRequest, user: dict = Depends(get_current_use
     face_status = "ok"
 
     if faces == 0:
-        warnings.append(_record_event(attempt, "FACE_NOT_VISIBLE", "MEDIUM", 0.9))
+        warnings.append(_record_event(attempt, "FACE_NOT_VISIBLE", "MEDIUM", 0.9, evidence_jpeg=raw))
         face_status = "warning"
     elif faces > 1:
-        warnings.append(_record_event(attempt, "MULTIPLE_FACES_DETECTED", "HIGH", min(0.99, 0.7 + 0.1 * faces)))
+        warnings.append(_record_event(attempt, "MULTIPLE_FACES_DETECTED", "HIGH", min(0.99, 0.7 + 0.1 * faces), evidence_jpeg=raw))
         face_status = "warning"
     else:
         profile = get_db()["face_profiles"].find_one({"student_id": student_id})
@@ -492,7 +511,7 @@ def frame_check(payload: FrameCheckRequest, user: dict = Depends(get_current_use
                 face_status = "verified"
             else:
                 warnings.append(
-                    _record_event(attempt, "FACE_IDENTITY_MISMATCH", "HIGH", round(1 - match["similarity"], 4))
+                    _record_event(attempt, "FACE_IDENTITY_MISMATCH", "HIGH", round(1 - match["similarity"], 4), evidence_jpeg=raw)
                 )
                 face_status = "warning"
 
@@ -527,6 +546,7 @@ def frame_check(payload: FrameCheckRequest, user: dict = Depends(get_current_use
                     event["confidence"],
                     cooldown_seconds=event.get("cooldown_seconds", FACE_EVENT_COOLDOWN_SECONDS),
                     metadata=event.get("metadata"),
+                    evidence_jpeg=raw,
                 )
             )
         gaze_status = gaze_state.get("status")
@@ -647,7 +667,7 @@ def face_check(payload: FaceCheckRequest, user: dict = Depends(get_current_user)
             "confidence": confidence,
             "severity": severity,
             "timestamp": utcnow(),
-            "evidence_reference": None,
+            "evidence_reference": _save_evidence(payload.attempt_id, raw),
             "review_status": "PENDING",
             "faculty_feedback": None,
         }
@@ -753,6 +773,9 @@ def admin_analytics(user: dict = Depends(require_role("admin"))):
     status_counts = Counter(a.get("attempt_status", "unknown") for a in attempts)
     completed = status_counts.get("submitted", 0) + status_counts.get("auto_submitted", 0)
 
+    from app.services import platform_settings
+
+    thresholds = platform_settings.risk_thresholds()
     trust_buckets = {"LOW": 0, "MODERATE": 0, "HIGH": 0}
     trust_values = []
     for a in attempts:
@@ -760,9 +783,9 @@ def admin_analytics(user: dict = Depends(require_role("admin"))):
         if score is None:
             continue
         trust_values.append(score)
-        if score >= 80:
+        if score >= thresholds["low_min"]:
             trust_buckets["LOW"] += 1
-        elif score >= 50:
+        elif score >= thresholds["moderate_min"]:
             trust_buckets["MODERATE"] += 1
         else:
             trust_buckets["HIGH"] += 1
