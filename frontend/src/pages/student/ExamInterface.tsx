@@ -70,6 +70,29 @@ export default function ExamInterface() {
     return () => clearInterval(t)
   }, [attempt, attemptId, navigate])
 
+  // Browser tab-switch / focus-loss reporting. The backend deduplicates these
+  // within a cooldown window; this only observes page visibility, not other apps.
+  useEffect(() => {
+    if (!attemptId) return
+    const report = () => {
+      api
+        .post(`/monitoring/attempts/${attemptId}/client-event`, { event_type: 'BROWSER_TAB_SWITCH' })
+        .then((res) => {
+          if (res.data?.status === 'recorded') setCamEvent('BROWSER_TAB_SWITCH')
+        })
+        .catch(() => {})
+    }
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') report()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('blur', report)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('blur', report)
+    }
+  }, [attemptId])
+
   const persist = useCallback(
     (questionId: string, state: AnswerState) => {
       state.saving = true

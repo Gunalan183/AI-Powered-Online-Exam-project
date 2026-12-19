@@ -44,6 +44,13 @@ def _profile(student_id: str) -> dict | None:
 
 @router.post("/register", response_model=FaceProfileOut, status_code=status.HTTP_201_CREATED)
 def register_face(payload: FaceRegisterRequest, user: dict = Depends(require_role("student"))):
+    from app.api.consent import biometric_consent_granted
+
+    if not biometric_consent_granted(user["id"]):
+        raise HTTPException(
+            status_code=403,
+            detail="Webcam/biometric consent is required before face enrollment.",
+        )
     db = get_db()[COLLECTION]
     if db.find_one({"student_id": user["id"]}):
         raise HTTPException(status_code=409, detail="Face profile already registered")
@@ -84,6 +91,13 @@ def register_face(payload: FaceRegisterRequest, user: dict = Depends(require_rol
     result = db.insert_one(doc)
     doc["_id"] = result.inserted_id
     return _out(doc)
+
+
+@router.delete("/profile")
+def delete_face_profile(user: dict = Depends(require_role("student"))):
+    """Delete the student's encrypted face profile (privacy/data-deletion request)."""
+    result = get_db()[COLLECTION].delete_one({"student_id": user["id"]})
+    return {"deleted": result.deleted_count > 0}
 
 
 @router.get("/status", response_model=FaceProfileOut | None)

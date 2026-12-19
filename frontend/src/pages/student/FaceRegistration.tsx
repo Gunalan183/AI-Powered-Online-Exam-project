@@ -10,6 +10,7 @@ const REQUIRED_SAMPLES = 3
 export default function FaceRegistration() {
   const navigate = useNavigate()
   const [frames, setFrames] = useState<string[]>([])
+  const [consent, setConsent] = useState(false)
   const [status, setStatus] = useState<'idle' | 'capturing' | 'submitting' | 'done'>('idle')
   const [error, setError] = useState<string | null>(null)
 
@@ -24,6 +25,7 @@ export default function FaceRegistration() {
     setError(null)
     setStatus('submitting')
     try {
+      await api.post('/consent', { consent_type: 'webcam_biometric', granted: true })
       await api.post('/face/register', { frames, device_info: navigator.userAgent })
       setStatus('done')
     } catch (err: unknown) {
@@ -94,7 +96,15 @@ export default function FaceRegistration() {
               </div>
             )}
           </div>
-          <Button className="mt-4 w-full" disabled={frames.length < REQUIRED_SAMPLES || status === 'submitting'} onClick={submit}>
+          <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
+            Embeddings are encrypted at rest and used only for exam identity verification. You can delete
+            your face data at any time.
+          </p>
+          <label className="mt-3 flex items-start gap-2 text-sm text-slate-700 dark:text-slate-300">
+            <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5" />
+            I consent to facial biometric processing for identity verification.
+          </label>
+          <Button className="mt-4 w-full" disabled={frames.length < REQUIRED_SAMPLES || !consent || status === 'submitting'} onClick={submit}>
             {status === 'submitting' ? 'Verifying faces…' : 'Register face'}
           </Button>
         </Card>

@@ -12,6 +12,8 @@ export default function ExamInstructions() {
   const [attempt, setAttempt] = useState<Attempt | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [starting, setStarting] = useState(false)
+  const [consent, setConsent] = useState(false)
+  const [consentGiven, setConsentGiven] = useState(false)
 
   useEffect(() => {
     api.get<ExamType>(`/exams/${examId}`).then((r) => setExam(r.data)).catch((e) => setError(e.response?.data?.detail ?? 'Exam not found'))
@@ -19,12 +21,24 @@ export default function ExamInstructions() {
       const existing = r.data.find((a) => a.exam_id === examId)
       if (existing) setAttempt(existing)
     }).catch(() => {})
+    api.get<{ consent_type: string; granted: boolean }[]>('/consent/status')
+      .then((r) => {
+        if (r.data.some((c) => c.consent_type === 'webcam_biometric' && c.granted)) {
+          setConsentGiven(true)
+          setConsent(true)
+        }
+      })
+      .catch(() => {})
   }, [examId])
 
   const start = async () => {
     setStarting(true)
     setError(null)
     try {
+      if (!consentGiven) {
+        await api.post('/consent', { consent_type: 'webcam_biometric', granted: true })
+        setConsentGiven(true)
+      }
       const res = await api.post<Attempt>('/attempts/start', { exam_id: examId })
       navigate(`/student/exams/${examId}/verify?attempt=${res.data.id}`)
     } catch (err: unknown) {
@@ -69,6 +83,26 @@ export default function ExamInstructions() {
         </ul>
       </Card>
 
+      <Card className="mt-6 border-amber-200 dark:border-amber-900">
+        <h2 className="font-semibold text-slate-900 dark:text-slate-100">Privacy &amp; biometric consent</h2>
+        <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
+          During the exam your webcam captures periodic frames for AI proctoring: face verification, object
+          detection (e.g. phones), and approximate gaze/head tracking. Frames are processed to detect events,
+          suspicious-event evidence images may be stored for faculty review, and facial embeddings are encrypted.
+          Trust scores are monitoring indicators, not proof of misconduct — you can ask faculty to review or
+          dismiss flagged events. You may revoke consent or request deletion of your face data from your profile.
+        </p>
+        <label className="mt-3 flex items-start gap-2 text-sm text-slate-700 dark:text-slate-300">
+          <input
+            type="checkbox"
+            checked={consent}
+            onChange={(e) => setConsent(e.target.checked)}
+            className="mt-0.5"
+          />
+          I consent to webcam capture and biometric/AI processing for exam proctoring.
+        </label>
+      </Card>
+
       {error && <p className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">{error}</p>}
 
       <div className="mt-6 flex gap-3">
@@ -77,7 +111,7 @@ export default function ExamInstructions() {
         ) : inProgress ? (
           <Button onClick={() => navigate(`/student/exams/${examId}/take?attempt=${attempt.id}`)}>Resume exam</Button>
         ) : (
-          <Button onClick={start} disabled={starting || new Date() > new Date(exam.end_time)}>
+          <Button onClick={start} disabled={starting || (!consent && !consentGiven) || new Date() > new Date(exam.end_time)}>
             {starting ? 'Starting…' : 'Start examination'}
           </Button>
         )}

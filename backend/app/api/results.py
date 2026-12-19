@@ -134,6 +134,71 @@ def score_descriptive(
     return _result_out(updated)
 
 
+# ---------------- Individual attempt report ----------------
+
+
+@router.get("/reports/attempts/{attempt_id}")
+def attempt_report(attempt_id: str, user: dict = Depends(get_current_user)):
+    """Individual report: result, per-question breakdown, trust score, events."""
+    db = get_db()
+    try:
+        attempt = db[ATTEMPTS].find_one({"_id": ObjectId(attempt_id)})
+    except Exception:
+        attempt = None
+    if not attempt:
+        raise HTTPException(status_code=404, detail="Attempt not found")
+
+    exam = _exam_for_user(user, attempt["exam_id"])
+    is_student_owner = user["role"] == "student" and attempt["student_id"] == user["id"]
+    if user["role"] == "student" and not is_student_owner:
+        raise HTTPException(status_code=403, detail="Not your attempt")
+
+    finished = attempt["attempt_status"] in ("submitted", "auto_submitted", "terminated")
+    # Students only see correctness after the attempt is closed.
+    reveal_correctness = finished or user["role"] != "student"
+
+    questions = {
+        str(q["_id"]): q
+        for q in db[QUESTIONS].find({"exam_id": attempt["exam_id"]}).sort("order", 1)
+    }
+    answers = {
+        a["question_id"]: a
+        for a in db[ANSWERS].find({"attempt_id": attempt_id})
+    }
+    result = db[RESULTS].find_one({"attempt_id": attempt_id})
+    trust = db["trust_scores"].find_one({"attempt_id": attempt_id})
+    events = list(
+        db[EVENTS].find({"attempt_id": attempt_id}).sort("timestamp", 1).limit(200)
+    )
+
+    breakdown = []
+    for qid, q in questions.items():
+        ans = answers.get(qid)
+        entry = {
+            "question_id": qid,
+            "type": q["type"],
+            "text": q["text"],
+            "marks": q.get("marks", 1.0),
+            "answer": ans.get("answer") if ans else None,
+            "flagged_for_review": ans.get("flagged_for_review", False) if ans else False,
+        }
+        if reveal_correctness and q["type"] == "mcq":
+            entry["correct_option_index"] = q.get("correct_option_index")
+            entry["is_correct"] = (
+                ans is not None and ans.get("answer") == q.get("correct_option_index")
+            )
+        breakdown.append(entry)
+
+    return {
+        "attempt": serialize_doc(attempt),
+        "exam": {"id": str(exam["_id"]), "title": exam["title"], "total_marks": exam["total_marks"]},
+        "result": _result_out(result) if result else None,
+        "trust_score": serialize_doc(trust) if trust else None,
+        "questions": breakdown,
+        "events": [serialize_doc(e) for e in events],
+    }
+
+
 # ---------------- Reports ----------------
 
 

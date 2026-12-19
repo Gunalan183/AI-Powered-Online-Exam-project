@@ -1,8 +1,18 @@
 """Suspicious events, trust scores, and live-monitoring feeds."""
 
+import asyncio
+
 import pydantic
 from bson import ObjectId
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    Query,
+    WebSocket,
+    WebSocketDisconnect,
+    status,
+)
 from pymongo import ReturnDocument
 
 from app.api.deps import get_current_user, require_role, serialize_doc, utcnow
@@ -28,6 +38,21 @@ def _event_out(doc: dict) -> SuspiciousEventOut:
 
 def _trust_out(doc: dict) -> TrustScoreOut:
     return TrustScoreOut(**{k: serialize_doc(doc).get(k) for k in TrustScoreOut.model_fields})
+
+
+def _broadcast_event(exam_id: str, payload_type: str, event_doc: dict, trust_score: float | None = None) -> None:
+    """Push a live-monitoring update to WebSocket subscribers (thread-safe)."""
+    from app.websocket.manager import hub
+
+    hub.broadcast(
+        exam_id,
+        {
+            "type": payload_type,
+            "exam_id": exam_id,
+            "event": _event_out(event_doc).model_dump(mode="json"),
+            "trust_score": trust_score,
+        },
+    )
 
 
 def _can_view_exam(user: dict, exam: dict) -> bool:
@@ -62,7 +87,8 @@ def create_event(payload: SuspiciousEventCreate, user: dict = Depends(get_curren
     result = db[EVENTS].insert_one(doc)
     doc["_id"] = result.inserted_id
     db[ATTEMPTS].update_one({"_id": attempt["_id"]}, {"$inc": {"total_warnings": 1}})
-    recompute_trust_score(payload.attempt_id)
+    ts = recompute_trust_score(payload.attempt_id)
+    _broadcast_event(payload.exam_id, "suspicious_event", doc, ts.get("final_score") if ts else None)
     return _event_out(doc)
 
 
@@ -129,6 +155,7 @@ def review_event(event_id: str, payload: EventReviewRequest, user: dict = Depend
         return_document=ReturnDocument.AFTER,
     )
     recompute_trust_score(event["attempt_id"])
+    _broadcast_event(event["exam_id"], "event_review", updated)
     return _event_out(updated)
 
 
@@ -149,6 +176,111 @@ def attempt_trust_score(attempt_id: str, user: dict = Depends(get_current_user))
     if not ts:
         raise HTTPException(status_code=404, detail="Trust score not found")
     return _trust_out(ts)
+
+
+# ---------------- Client-reported events & trust summary ----------------
+
+# Event types a student browser may report. Server derives all identity fields.
+CLIENT_EVENT_TYPES = {"BROWSER_TAB_SWITCH"}
+
+
+class ClientEventRequest(pydantic.BaseModel):
+    event_type: str
+
+
+def _load_attempt_for_view(attempt_id: str, user: dict) -> dict:
+    try:
+        attempt = get_db()[ATTEMPTS].find_one({"_id": ObjectId(attempt_id)})
+    except Exception:
+        attempt = None
+    if not attempt:
+        raise HTTPException(status_code=404, detail="Attempt not found")
+    exam = get_db()[EXAMS].find_one({"_id": ObjectId(attempt["exam_id"])})
+    is_owner = attempt["student_id"] == user["id"]
+    if not (is_owner or (exam and _can_view_exam(user, exam))):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+    return attempt
+
+
+@router.post("/attempts/{attempt_id}/client-event")
+def report_client_event(
+    attempt_id: str,
+    payload: ClientEventRequest,
+    user: dict = Depends(get_current_user),
+):
+    """Record a browser-reported proctoring signal (e.g. tab switch).
+
+    Only allowlisted event types are accepted, identity fields are derived
+    server-side, and repeats inside the cooldown window are deduplicated.
+    Note: this only observes page visibility/focus — it cannot detect other
+    applications or devices.
+    """
+    from datetime import timedelta
+
+    from app.core.config import get_settings
+    from app.services.trust import recompute_trust_score
+
+    if payload.event_type not in CLIENT_EVENT_TYPES:
+        raise HTTPException(status_code=400, detail="Unsupported client event type")
+
+    attempt = _load_attempt_for_check(attempt_id, user)
+    db = get_db()
+    cooldown = get_settings().CLIENT_EVENT_COOLDOWN_SECONDS
+    cutoff = utcnow() - timedelta(seconds=cooldown)
+    recent = db[EVENTS].find_one(
+        {
+            "attempt_id": str(attempt["_id"]),
+            "event_type": payload.event_type,
+            "timestamp": {"$gte": cutoff},
+        }
+    )
+    if recent:
+        return {"status": "deduplicated", "event_type": payload.event_type}
+
+    doc = {
+        "exam_id": attempt["exam_id"],
+        "attempt_id": str(attempt["_id"]),
+        "student_id": attempt["student_id"],
+        "event_type": payload.event_type,
+        "confidence": 0.7,
+        "severity": "MEDIUM",
+        "timestamp": utcnow(),
+        "evidence_reference": None,
+        "metadata": {"source": "browser", "signal": "visibility_or_focus_loss"},
+        "review_status": "PENDING",
+        "faculty_feedback": None,
+    }
+    result = db[EVENTS].insert_one(doc)
+    doc["_id"] = result.inserted_id
+    db[ATTEMPTS].update_one({"_id": attempt["_id"]}, {"$inc": {"total_warnings": 1}})
+    ts = recompute_trust_score(str(attempt["_id"]))
+    _broadcast_event(attempt["exam_id"], "suspicious_event", doc, ts.get("final_score") if ts else None)
+    return {
+        "status": "recorded",
+        "event_type": payload.event_type,
+        "event_id": str(result.inserted_id),
+    }
+
+
+@router.get("/attempts/{attempt_id}/trust-summary")
+def attempt_trust_summary(attempt_id: str, user: dict = Depends(get_current_user)):
+    """Trust score plus penalty breakdown and suspicious-event timeline."""
+    from app.services.trust import penalty_weights
+
+    attempt = _load_attempt_for_view(attempt_id, user)
+    db = get_db()
+    ts = db["trust_scores"].find_one({"attempt_id": attempt_id})
+    events = list(
+        db[EVENTS].find({"attempt_id": attempt_id}).sort("timestamp", -1).limit(100)
+    )
+    return {
+        "attempt_id": attempt_id,
+        "trust_score": _trust_out(ts) if ts else None,
+        "attempt_trust_score": attempt.get("trust_score"),
+        "total_warnings": attempt.get("total_warnings", 0),
+        "penalty_weights": penalty_weights(),
+        "events": [_event_out(e) for e in events],
+    }
 
 
 @router.get("/exams/{exam_id}/trust-scores", response_model=list[TrustScoreOut])
@@ -223,8 +355,10 @@ def _record_event(
         "faculty_feedback": None,
     }
     result = db[EVENTS].insert_one(doc)
+    doc["_id"] = result.inserted_id
     db[ATTEMPTS].update_one({"_id": attempt["_id"]}, {"$inc": {"total_warnings": 1}})
-    recompute_trust_score(str(attempt["_id"]))
+    ts = recompute_trust_score(str(attempt["_id"]))
+    _broadcast_event(attempt["exam_id"], "suspicious_event", doc, ts.get("final_score") if ts else None)
     return {
         "status": "warning",
         "event_type": event_type,
@@ -546,6 +680,129 @@ def face_check(payload: FaceCheckRequest, user: dict = Depends(get_current_user)
 
     return flag("FACE_IDENTITY_MISMATCH", "HIGH", round(1 - match["similarity"], 4))
 
+
+
+# ---------------- Live WebSocket feed ----------------
+
+
+@router.websocket("/ws/{exam_id}")
+async def monitoring_ws(websocket: WebSocket, exam_id: str, token: str | None = None):
+    """Live suspicious-event stream for an exam (admin/faculty only).
+
+    Authenticates via ``?token=`` query param since browsers cannot set
+    Authorization headers on WebSocket handshakes.
+    """
+    from app.core.security import decode_token
+    from app.websocket.manager import hub
+
+    payload = decode_token(token or "")
+    user = None
+    if payload and payload.get("type") == "access":
+        try:
+            user = get_db()["users"].find_one({"_id": ObjectId(payload["sub"])})
+        except Exception:
+            user = None
+    if not user or user.get("account_status") != "active" or user.get("role") not in ("admin", "faculty"):
+        await websocket.close(code=4401)
+        return
+
+    try:
+        exam = get_db()[EXAMS].find_one({"_id": ObjectId(exam_id)})
+    except Exception:
+        exam = None
+    if not exam or not _can_view_exam(serialize_doc(user), exam):
+        await websocket.close(code=4403)
+        return
+
+    await websocket.accept()
+    hub.bind_loop(asyncio.get_running_loop())
+    queue = await hub.connect(exam_id)
+    try:
+        while True:
+            recv = asyncio.create_task(websocket.receive_text())
+            queued = asyncio.create_task(queue.get())
+            done, pending = await asyncio.wait(
+                {recv, queued}, return_when=asyncio.FIRST_COMPLETED
+            )
+            for task in pending:
+                task.cancel()
+            if queued in done:
+                await websocket.send_json(queued.result())
+            # Client messages are ignored; the socket stays open until disconnect.
+    except WebSocketDisconnect:
+        pass
+    finally:
+        await hub.disconnect(exam_id, queue)
+
+
+# ---------------- Admin analytics ----------------
+
+
+@router.get("/admin/analytics")
+def admin_analytics(user: dict = Depends(require_role("admin"))):
+    """Aggregated statistics for the admin analytics dashboards."""
+    from collections import Counter
+
+    db = get_db()
+
+    total_exams = db[EXAMS].count_documents({})
+    total_students = db["users"].count_documents({"role": "student"})
+    total_faculty = db["users"].count_documents({"role": "faculty"})
+
+    attempts = list(db[ATTEMPTS].find({}, {"attempt_status": 1, "trust_score": 1}))
+    status_counts = Counter(a.get("attempt_status", "unknown") for a in attempts)
+    completed = status_counts.get("submitted", 0) + status_counts.get("auto_submitted", 0)
+
+    trust_buckets = {"LOW": 0, "MODERATE": 0, "HIGH": 0}
+    trust_values = []
+    for a in attempts:
+        score = a.get("trust_score")
+        if score is None:
+            continue
+        trust_values.append(score)
+        if score >= 80:
+            trust_buckets["LOW"] += 1
+        elif score >= 50:
+            trust_buckets["MODERATE"] += 1
+        else:
+            trust_buckets["HIGH"] += 1
+
+    event_type_counts = {
+        r["_id"]: r["count"]
+        for r in db[EVENTS].aggregate([{"$group": {"_id": "$event_type", "count": {"$sum": 1}}}])
+    }
+    severity_counts = {
+        r["_id"]: r["count"]
+        for r in db[EVENTS].aggregate([{"$group": {"_id": "$severity", "count": {"$sum": 1}}}])
+    }
+    review_counts = {
+        r["_id"]: r["count"]
+        for r in db[EVENTS].aggregate([{"$group": {"_id": "$review_status", "count": {"$sum": 1}}}])
+    }
+
+    results = list(db["examination_results"].find({}, {"percentage": 1, "published": 1}))
+    percentages = [r["percentage"] for r in results if r.get("percentage") is not None]
+
+    return {
+        "totals": {
+            "exams": total_exams,
+            "students": total_students,
+            "faculty": total_faculty,
+            "attempts": len(attempts),
+        },
+        "attempt_status": dict(status_counts),
+        "completion_rate": round(completed / len(attempts) * 100, 1) if attempts else 0.0,
+        "trust_distribution": trust_buckets,
+        "avg_trust_score": round(sum(trust_values) / len(trust_values), 2) if trust_values else None,
+        "event_type_counts": event_type_counts,
+        "event_severity_counts": severity_counts,
+        "event_review_counts": review_counts,
+        "performance": {
+            "results": len(results),
+            "published": sum(1 for r in results if r.get("published")),
+            "avg_percentage": round(sum(percentages) / len(percentages), 2) if percentages else None,
+        },
+    }
 
 
 # ---------------- Live feed ----------------

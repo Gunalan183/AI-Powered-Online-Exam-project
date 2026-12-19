@@ -10,7 +10,9 @@ import DashboardRedirect from '../pages/DashboardRedirect'
 import AdminDashboard from '../pages/admin/AdminDashboard'
 import UserManagement from '../pages/admin/UserManagement'
 import ExamManagement from '../pages/admin/ExamManagement'
-import { AIDetectionReports, LiveMonitoring, SystemSettings, TrustScoreAnalytics } from '../pages/admin/AdminStubs'
+import { SystemSettings } from '../pages/admin/AdminStubs'
+import AIDetectionReports from '../pages/admin/AIDetectionReports'
+import TrustScoreAnalytics from '../pages/admin/TrustScoreAnalytics'
 import FacultyDashboard from '../pages/faculty/FacultyDashboard'
 import CreateExamination from '../pages/faculty/CreateExamination'
 import ManageQuestions from '../pages/faculty/ManageQuestions'
@@ -48,7 +50,7 @@ export default function AppRoutes() {
             <Route path="/admin/students" element={<UserManagement role="student" title="Student management" />} />
             <Route path="/admin/faculty" element={<UserManagement role="faculty" title="Faculty management" />} />
             <Route path="/admin/examinations" element={<ExamManagement />} />
-            <Route path="/monitoring" element={<LiveMonitoring />} />
+            <Route path="/monitoring" element={<LiveExamMonitoring />} />
             <Route path="/admin/ai-reports" element={<AIDetectionReports />} />
             <Route path="/admin/trust-analytics" element={<TrustScoreAnalytics />} />
             <Route path="/admin/settings" element={<SystemSettings />} />

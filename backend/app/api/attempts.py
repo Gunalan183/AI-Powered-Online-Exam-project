@@ -152,6 +152,14 @@ def start_attempt(payload: AttemptStartRequest, user: dict = Depends(require_rol
     if not assigned:
         raise HTTPException(status_code=403, detail="You are not assigned to this exam")
 
+    from app.api.consent import biometric_consent_granted
+
+    if not biometric_consent_granted(user["id"]):
+        raise HTTPException(
+            status_code=403,
+            detail="Webcam/biometric monitoring consent is required to start an exam.",
+        )
+
     existing = db[ATTEMPTS].find_one({"exam_id": payload.exam_id, "student_id": user["id"]})
     if existing:
         if existing["attempt_status"] == "in_progress":

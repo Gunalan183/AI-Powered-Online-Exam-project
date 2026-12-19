@@ -1,11 +1,12 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import attempts, exams, face, monitoring, notifications, results
+from app.api import attempts, consent, exams, face, monitoring, notifications, results
 from app.api.auth import router as auth_router, users_router
 from app.api.health import router as health_router
 from app.core.config import get_settings
 from app.core.errors import configure_logging, register_exception_handlers
+from app.core.ratelimit import RateLimitMiddleware
 
 
 def create_app() -> FastAPI:
@@ -19,6 +20,7 @@ def create_app() -> FastAPI:
         redoc_url=None,
     )
 
+    app.add_middleware(RateLimitMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins_list,
@@ -45,6 +47,7 @@ def create_app() -> FastAPI:
     app.include_router(results.router, prefix="/api")
     app.include_router(notifications.router, prefix="/api")
     app.include_router(face.router, prefix="/api")
+    app.include_router(consent.router, prefix="/api")
 
     @app.get("/")
     def root() -> dict:

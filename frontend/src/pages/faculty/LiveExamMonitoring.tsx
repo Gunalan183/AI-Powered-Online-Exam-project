@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import api from '../../services/api'
+import api, { getToken } from '../../services/api'
 import { Card, EmptyState, PageHeader } from '../../components/ui'
 import type { Exam as ExamType } from '../../types/exam'
 
@@ -51,9 +51,22 @@ export default function LiveExamMonitoring() {
 
   useEffect(() => {
     load()
-    const t = setInterval(load, 5000)
+    const t = setInterval(load, 15000) // fallback if the socket drops
     return () => clearInterval(t)
   }, [load])
+
+  // Live updates: the backend pushes a message whenever a suspicious event is
+  // recorded or reviewed; we then refresh the snapshot.
+  useEffect(() => {
+    const token = getToken()
+    if (!examId || !token) return
+    const proto = window.location.protocol === 'https:' ? 'wss' : 'ws'
+    const ws = new WebSocket(
+      `${proto}://${window.location.host}/api/monitoring/ws/${examId}?token=${encodeURIComponent(token)}`,
+    )
+    ws.onmessage = () => load()
+    return () => ws.close()
+  }, [examId, load])
 
   return (
     <div>

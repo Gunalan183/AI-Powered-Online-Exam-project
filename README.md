@@ -87,6 +87,9 @@ See `backend/.env.example`. Never commit `.env` files.
 | `GAZE_CALIBRATION_*` | Per-attempt gaze baseline settings |
 | `HEAD_TURN_THRESHOLD_DEG` / `HEAD_TURN_CONSECUTIVE_FRAMES` | Head-turn sensitivity |
 | `EYE_ASPECT_RATIO_BLINK_THRESHOLD` | Eye-openness threshold for calibration |
+| `TRUST_PENALTY_*` | Configurable trust-score penalty weights per event type |
+| `TRUST_SCORE_COOLDOWN_SECONDS` | Minimum seconds between repeated trust penalties |
+| `CLIENT_EVENT_COOLDOWN_SECONDS` | Dedup window for browser-reported events (tab switch) |
 
 ## AI model assets
 
@@ -95,6 +98,12 @@ Model weights are stored in `ai_models/` and are not committed. YOLOv8 downloads
 ```powershell
 curl -L -o ai_models/face_landmarker.task "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/latest/face_landmarker.task"
 ```
+
+## Documentation
+
+- `DEPLOYMENT.md` — production deployment (Atlas, models, backend/frontend hosting, env vars)
+- `PRIVACY.md` — biometric data policy, consent, retention, deletion, flag challenges
+- `TESTING.md` — automated test suite and manual verification checklists
 
 ## Development phases
 

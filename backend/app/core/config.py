@@ -44,6 +44,27 @@ class Settings(BaseSettings):
     EYE_ASPECT_RATIO_BLINK_THRESHOLD: float = 0.18
     LANDMARK_FAILURE_COOLDOWN_SECONDS: int = 120
 
+    # Trust score engine — configurable penalty weights (points per validated event)
+    TRUST_PENALTY_MOBILE_PHONE_DETECTED: float = 20.0
+    TRUST_PENALTY_MULTIPLE_FACES_DETECTED: float = 25.0
+    TRUST_PENALTY_MULTIPLE_PERSONS_DETECTED: float = 25.0
+    TRUST_PENALTY_FACE_IDENTITY_MISMATCH: float = 30.0
+    TRUST_PENALTY_REPEATED_GAZE_DEVIATION: float = 5.0
+    TRUST_PENALTY_EXCESSIVE_HEAD_TURN: float = 8.0
+    TRUST_PENALTY_REPEATED_HEAD_MOVEMENT: float = 5.0
+    TRUST_PENALTY_BROWSER_TAB_SWITCH: float = 5.0
+    TRUST_PENALTY_FACE_DISAPPEARED: float = 10.0
+    TRUST_PENALTY_FACE_NOT_VISIBLE: float = 10.0
+    TRUST_PENALTY_LANDMARK_TRACKING_FAILURE: float = 3.0
+    TRUST_SCORE_COOLDOWN_SECONDS: int = 60
+    CLIENT_EVENT_COOLDOWN_SECONDS: int = 30
+
+    # Rate limiting (in-memory, per client IP)
+    RATE_LIMIT_ENABLED: bool = True
+    RATE_LIMIT_REQUESTS: int = 300
+    RATE_LIMIT_WINDOW_SECONDS: int = 60
+    AUTH_RATE_LIMIT_REQUESTS: int = 10
+
     @property
     def cors_origins_list(self) -> list[str]:
         return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
