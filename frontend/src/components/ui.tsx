@@ -40,12 +40,13 @@ export function Textarea({ className = '', ...props }: TextareaHTMLAttributes<HT
 }
 
 const cardTones = {
-  default: 'bg-white',
-  primary: 'bg-gradient-to-b from-primary-50/80 to-white',
-  violet: 'bg-gradient-to-b from-violet-50/80 to-white',
-  emerald: 'bg-gradient-to-b from-emerald-50/80 to-white',
-  amber: 'bg-gradient-to-b from-amber-50/80 to-white',
-  cyan: 'bg-gradient-to-b from-cyan-50/80 to-white',
+  default: 'border-slate-200 bg-white',
+  primary: 'border-primary-200 bg-gradient-to-b from-primary-50/80 to-white',
+  violet: 'border-violet-200 bg-gradient-to-b from-violet-50/80 to-white',
+  emerald: 'border-emerald-200 bg-gradient-to-b from-emerald-50/80 to-white',
+  amber: 'border-amber-200 bg-gradient-to-b from-amber-50/80 to-white',
+  cyan: 'border-cyan-200 bg-gradient-to-b from-cyan-50/80 to-white',
+  rose: 'border-rose-200 bg-gradient-to-b from-rose-50/80 to-white',
 }
 
 export function Card({
@@ -58,7 +59,7 @@ export function Card({
   tone?: keyof typeof cardTones
 }) {
   return (
-    <div className={`rounded-2xl border border-slate-200 ${cardTones[tone]} p-5 shadow-sm transition-shadow hover:shadow-md ${className}`}>
+    <div className={`rounded-2xl border ${cardTones[tone]} p-5 shadow-sm transition-shadow hover:shadow-md ${className}`}>
       {children}
     </div>
   )

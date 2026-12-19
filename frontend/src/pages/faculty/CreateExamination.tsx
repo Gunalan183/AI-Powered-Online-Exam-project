@@ -211,7 +211,7 @@ export default function CreateExamination() {
           </Card>
 
           {/* Submit */}
-          <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-4">
+          <div className="flex items-center justify-between rounded-2xl border border-primary-200 bg-gradient-to-r from-primary-50/70 to-violet-50/70 p-4">
             <p className="text-sm text-slate-500">
               {selected.size > 0 ? `${selected.size} student${selected.size === 1 ? '' : 's'} assigned` : 'No students assigned yet'}
             </p>
@@ -226,7 +226,7 @@ export default function CreateExamination() {
         </div>
 
         {/* Student assignment */}
-        <Card className="h-fit p-0 lg:sticky lg:top-24">
+        <Card tone="cyan" className="h-fit border-cyan-200 p-0 lg:sticky lg:top-24">
           <div className="border-b border-slate-100 p-4">
             <div className="flex items-center justify-between">
               <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
