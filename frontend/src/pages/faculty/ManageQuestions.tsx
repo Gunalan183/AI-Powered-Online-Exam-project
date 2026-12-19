@@ -1,9 +1,41 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Plus, Trash2 } from 'lucide-react'
+import {
+  ArrowLeft,
+  Award,
+  CheckCircle2,
+  ClipboardCopy,
+  Clock,
+  FileQuestion,
+  FileUp,
+  ListChecks,
+  Loader2,
+  Plus,
+  Trash2,
+  X,
+  type LucideIcon,
+} from 'lucide-react'
 import api from '../../services/api'
-import { Button, Card, EmptyState, Input, PageHeader, Textarea } from '../../components/ui'
+import { Button, Card, EmptyState, Input, Textarea } from '../../components/ui'
+import { parseQuestionBlocks, QUESTION_IMPORT_TEMPLATE, type ParsedQuestion } from '../../utils/questionImport'
 import type { Exam as ExamType, Question } from '../../types/exam'
+
+// Rotating colorful palette for question numbering
+const Q_COLORS = [
+  { badge: 'bg-primary-100 text-primary-700', bar: 'from-primary-500 to-blue-500' },
+  { badge: 'bg-violet-100 text-violet-700', bar: 'from-violet-500 to-purple-500' },
+  { badge: 'bg-emerald-100 text-emerald-700', bar: 'from-emerald-500 to-teal-500' },
+  { badge: 'bg-amber-100 text-amber-700', bar: 'from-amber-500 to-orange-500' },
+  { badge: 'bg-cyan-100 text-cyan-700', bar: 'from-cyan-500 to-sky-500' },
+  { badge: 'bg-rose-100 text-rose-700', bar: 'from-rose-500 to-pink-500' },
+]
+
+const TYPE_STYLE: Record<string, { label: string; cls: string; Icon: LucideIcon }> = {
+  mcq: { label: 'MCQ', cls: 'bg-violet-100 text-violet-700 ring-violet-200', Icon: ListChecks },
+  descriptive: { label: 'Descriptive', cls: 'bg-amber-100 text-amber-700 ring-amber-200', Icon: FileQuestion },
+}
+
+const labelCls = 'mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-500'
 
 export default function ManageQuestions() {
   const { examId } = useParams()
@@ -13,6 +45,11 @@ export default function ManageQuestions() {
   const [questions, setQuestions] = useState<Question[]>([])
   const [error, setError] = useState<string | null>(null)
   const [showForm, setShowForm] = useState(false)
+  const [showImport, setShowImport] = useState(false)
+  const [importText, setImportText] = useState('')
+  const [parsed, setParsed] = useState<ParsedQuestion[] | null>(null)
+  const [parseErrors, setParseErrors] = useState<string[]>([])
+  const [importing, setImporting] = useState(false)
   const [form, setForm] = useState({
     type: 'mcq' as 'mcq' | 'descriptive',
     text: '',
@@ -81,120 +118,420 @@ export default function ManageQuestions() {
     if (exam) loadQuestions(exam.id)
   }
 
+  const runParse = () => {
+    const result = parseQuestionBlocks(importText)
+    setParsed(result.questions)
+    setParseErrors(result.errors)
+  }
+
+  const importQuestions = async () => {
+    if (!exam || !parsed?.length) return
+    setImporting(true)
+    setError(null)
+    try {
+      const startOrder = questions.length + 1
+      for (let i = 0; i < parsed.length; i++) {
+        const p = parsed[i]
+        const payload =
+          p.type === 'mcq'
+            ? {
+                type: 'mcq',
+                text: p.text,
+                marks: p.marks,
+                order: startOrder + i,
+                options: p.options,
+                correct_option_index: p.correct_option_index,
+              }
+            : { type: 'descriptive', text: p.text, marks: p.marks, order: startOrder + i }
+        await api.post(`/exams/${exam.id}/questions`, payload)
+      }
+      setShowImport(false)
+      setImportText('')
+      setParsed(null)
+      setParseErrors([])
+      loadQuestions(exam.id)
+    } catch (err: unknown) {
+      const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail
+      setError(detail ?? 'Failed to import questions')
+    } finally {
+      setImporting(false)
+    }
+  }
+
+  const mcqCount = questions.filter((q) => q.type === 'mcq').length
+  const descCount = questions.length - mcqCount
+  const totalMarks = questions.reduce((s, q) => s + q.marks, 0)
+
   return (
-    <div>
-      <PageHeader
-        title={exam ? `Questions — ${exam.title}` : 'Manage questions'}
-        subtitle={exam ? `${questions.length} questions · ${exam.status}` : 'Select an exam to manage its questions'}
-        action={
-          <div className="flex gap-2">
-            <Button variant="secondary" onClick={() => navigate('/faculty/exams/new')}>
-              <Plus className="h-4 w-4" /> New exam
-            </Button>
-            {exam && (
+    <div className="mx-auto max-w-4xl">
+      {!exam ? (
+        <>
+          {/* Header */}
+          <div className="mb-6 flex items-center gap-4">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-500 to-fuchsia-600 text-white shadow-lg shadow-violet-600/30">
+              <FileQuestion className="h-6 w-6" />
+            </div>
+            <div>
+              <h1 className="text-xl font-bold tracking-tight text-slate-900">Manage questions</h1>
+              <p className="text-sm text-slate-500">Select an examination to add or edit its question bank</p>
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            {exams.map((e, i) => {
+              const c = Q_COLORS[i % Q_COLORS.length]
+              const statusCls =
+                e.status === 'published'
+                  ? 'bg-emerald-100 text-emerald-700'
+                  : e.status === 'draft'
+                    ? 'bg-amber-100 text-amber-700'
+                    : 'bg-slate-100 text-slate-600'
+              return (
+                <button
+                  key={e.id}
+                  onClick={() => pickExam(e.id)}
+                  className="group relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-lg"
+                >
+                  <div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${c.bar}`} />
+                  <div className="flex items-start justify-between gap-3">
+                    <h3 className="font-semibold text-slate-900 group-hover:text-primary-700">{e.title}</h3>
+                    <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${statusCls}`}>{e.status}</span>
+                  </div>
+                  <div className="mt-3 flex flex-wrap gap-2 text-xs">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 font-medium text-slate-600">
+                      <ListChecks className="h-3 w-3" /> {e.question_ids.length} questions
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 font-medium text-slate-600">
+                      <Clock className="h-3 w-3" /> {e.duration_minutes} min
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 font-medium text-slate-600">
+                      <Award className="h-3 w-3" /> {e.total_marks} marks
+                    </span>
+                  </div>
+                </button>
+              )
+            })}
+          </div>
+          {exams.length === 0 && (
+            <EmptyState title="No exams yet" message="Create your first examination to add questions." />
+          )}
+        </>
+      ) : (
+        <>
+          {/* Back + header */}
+          <button
+            onClick={() => navigate('/faculty/questions')}
+            className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 transition-colors hover:text-slate-900"
+          >
+            <ArrowLeft className="h-4 w-4" /> All examinations
+          </button>
+
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-4">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-primary-500 to-violet-600 text-white shadow-lg shadow-primary-600/30">
+                <FileQuestion className="h-6 w-6" />
+              </div>
+              <div>
+                <h1 className="text-xl font-bold tracking-tight text-slate-900">{exam.title}</h1>
+                <p className="text-sm text-slate-500 capitalize">{exam.status}</p>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="secondary" onClick={() => navigate('/faculty/exams/new')}>
+                <Plus className="h-4 w-4" /> New exam
+              </Button>
+              <Button variant="secondary" onClick={() => setShowImport((s) => !s)}>
+                <FileUp className="h-4 w-4" /> Bulk import
+              </Button>
               <Button onClick={() => setShowForm((s) => !s)}>
                 <Plus className="h-4 w-4" /> Add question
               </Button>
-            )}
+            </div>
           </div>
-        }
-      />
 
-      {!exam ? (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {exams.map((e) => (
-            <Card key={e.id} className="cursor-pointer transition-shadow hover:shadow-md" >
-              <button className="w-full text-left" onClick={() => pickExam(e.id)}>
-                <div className="flex items-start justify-between">
-                  <h3 className="font-semibold text-slate-900 dark:text-slate-100">{e.title}</h3>
-                  <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${e.status === 'published' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300' : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'}`}>{e.status}</span>
-                </div>
-                <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
-                  {e.question_ids.length} questions · {e.duration_minutes} min · {e.total_marks} marks
-                </p>
-              </button>
-            </Card>
-          ))}
-          {exams.length === 0 && <EmptyState title="No exams yet" message="Create your first examination to add questions." />}
-        </div>
-      ) : (
-        <>
-          <button onClick={() => navigate('/faculty/questions')} className="mb-4 inline-flex items-center gap-1 text-sm text-primary-700 hover:underline dark:text-primary-400">
-            <ArrowLeft className="h-4 w-4" /> All exams
-          </button>
+          {/* Stats strip */}
+          <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {[
+              { label: 'Total questions', value: questions.length, cls: 'text-primary-600' },
+              { label: 'MCQ', value: mcqCount, cls: 'text-violet-600' },
+              { label: 'Descriptive', value: descCount, cls: 'text-amber-600' },
+              { label: 'Total marks', value: totalMarks, cls: 'text-emerald-600' },
+            ].map((s) => (
+              <div key={s.label} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                <p className={`text-2xl font-bold ${s.cls}`}>{s.value}</p>
+                <p className="mt-0.5 text-xs font-medium text-slate-500">{s.label}</p>
+              </div>
+            ))}
+          </div>
 
+          {error && (
+            <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">{error}</div>
+          )}
+
+          {/* Add-question form */}
           {showForm && (
-            <Card className="mb-6">
-              <form onSubmit={onAdd} className="space-y-4">
-                {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">{error}</p>}
-                <div className="flex gap-4">
-                  <label className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
-                    <input type="radio" checked={form.type === 'mcq'} onChange={() => setForm({ ...form, type: 'mcq' })} /> MCQ
-                  </label>
-                  <label className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
-                    <input type="radio" checked={form.type === 'descriptive'} onChange={() => setForm({ ...form, type: 'descriptive' })} /> Descriptive
-                  </label>
+            <Card tone="primary" className="mb-6 p-6">
+              <h2 className="text-sm font-semibold text-slate-900">New question</h2>
+              <form onSubmit={onAdd} className="mt-4 space-y-4">
+                {/* Type selector as colored pills */}
+                <div className="flex gap-2">
+                  {(['mcq', 'descriptive'] as const).map((t) => {
+                    const ts = TYPE_STYLE[t]
+                    const active = form.type === t
+                    return (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => setForm({ ...form, type: t })}
+                        className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-sm font-semibold ring-1 transition-all ${
+                          active ? `${ts.cls} ring-2` : 'bg-white text-slate-500 ring-slate-200 hover:ring-slate-300'
+                        }`}
+                      >
+                        <ts.Icon className="h-4 w-4" /> {ts.label}
+                      </button>
+                    )
+                  })}
                 </div>
+
                 <div>
-                  <label className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">Question text</label>
-                  <Textarea required rows={2} value={form.text} onChange={(e) => setForm({ ...form, text: e.target.value })} />
+                  <label className={labelCls}>Question text</label>
+                  <Textarea required rows={2} placeholder="Type the question…" value={form.text} onChange={(e) => setForm({ ...form, text: e.target.value })} />
                 </div>
+
                 {form.type === 'mcq' && (
                   <div>
-                    <label className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">Options (select the correct one)</label>
+                    <label className={labelCls}>Options — click a radio to mark the correct answer</label>
                     <div className="space-y-2">
-                      {form.options.map((opt, i) => (
-                        <div key={i} className="flex items-center gap-2">
-                          <input type="radio" name="correct" checked={form.correct_option_index === i} onChange={() => setForm({ ...form, correct_option_index: i })} />
-                          <Input required value={opt} onChange={(e) => setOption(i, e.target.value)} placeholder={`Option ${i + 1}`} />
-                          {form.options.length > 2 && (
-                            <button type="button" onClick={() => setForm((f) => ({ ...f, options: f.options.filter((_, j) => j !== i) }))} className="text-slate-400 hover:text-red-500">
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          )}
-                        </div>
-                      ))}
+                      {form.options.map((opt, i) => {
+                        const isCorrect = form.correct_option_index === i
+                        return (
+                          <div
+                            key={i}
+                            className={`flex items-center gap-2 rounded-xl border px-3 py-2 transition-colors ${
+                              isCorrect ? 'border-emerald-300 bg-emerald-50/60' : 'border-slate-200 bg-white'
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name="correct"
+                              checked={isCorrect}
+                              onChange={() => setForm({ ...form, correct_option_index: i })}
+                              className="h-4 w-4 text-emerald-600"
+                            />
+                            <span className={`flex h-6 w-6 items-center justify-center rounded-md text-xs font-bold ${
+                              isCorrect ? 'bg-emerald-500 text-white' : 'bg-slate-100 text-slate-500'
+                            }`}>
+                              {String.fromCharCode(65 + i)}
+                            </span>
+                            <Input required value={opt} onChange={(e) => setOption(i, e.target.value)} placeholder={`Option ${String.fromCharCode(65 + i)}`} className="border-0 shadow-none focus:ring-0" />
+                            {form.options.length > 2 && (
+                              <button
+                                type="button"
+                                onClick={() => setForm((f) => ({ ...f, options: f.options.filter((_, j) => j !== i) }))}
+                                className="text-slate-400 transition-colors hover:text-red-500"
+                                aria-label="Remove option"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            )}
+                          </div>
+                        )
+                      })}
                     </div>
-                    <Button type="button" variant="secondary" className="mt-2" onClick={addOption}>+ Add option</Button>
+                    <Button type="button" variant="secondary" className="mt-2" onClick={addOption}>
+                      <Plus className="h-4 w-4" /> Add option
+                    </Button>
                   </div>
                 )}
+
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>
-                    <label className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">Marks</label>
+                    <label className={labelCls}>
+                      <span className="flex items-center gap-1"><Award className="h-3 w-3" /> Marks</span>
+                    </label>
                     <Input required type="number" min={0.5} step="0.5" value={form.marks} onChange={(e) => setForm({ ...form, marks: Number(e.target.value) })} />
                   </div>
                   <div>
-                    <label className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">Order</label>
+                    <label className={labelCls}>Order</label>
                     <Input required type="number" min={1} value={form.order} onChange={(e) => setForm({ ...form, order: Number(e.target.value) })} />
                   </div>
                 </div>
-                <Button type="submit">Add question</Button>
+
+                <Button type="submit">
+                  <Plus className="h-4 w-4" /> Add question
+                </Button>
               </form>
             </Card>
           )}
 
-          <div className="space-y-3">
-            {questions.length === 0 && <EmptyState title="No questions yet" message="Add MCQ or descriptive questions to this exam." />}
-            {questions.map((q, i) => (
-              <Card key={q.id} className="flex items-start justify-between gap-4">
+          {/* Bulk import */}
+          {showImport && (
+            <Card tone="violet" className="mb-6 p-6">
+              <div className="flex items-start justify-between gap-3">
                 <div>
-                  <p className="text-xs font-medium uppercase text-slate-400">Q{i + 1} · {q.type} · {q.marks} marks</p>
-                  <p className="mt-1 text-sm font-medium text-slate-900 dark:text-slate-100">{q.text}</p>
-                  {q.type === 'mcq' && q.options && (
-                    <ul className="mt-2 space-y-1 text-sm text-slate-600 dark:text-slate-400">
-                      {q.options.map((o, j) => (
-                        <li key={j} className={j === q.correct_option_index ? 'font-medium text-emerald-600' : ''}>
-                          {String.fromCharCode(65 + j)}. {o} {j === q.correct_option_index && '✓'}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
+                  <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                    <FileUp className="h-4 w-4 text-violet-600" /> Bulk import questions
+                  </h2>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Paste questions in the template below — works great with AI-generated output (e.g. ChatGPT). Separate questions with a line containing only <code className="rounded bg-slate-100 px-1">---</code>.
+                  </p>
                 </div>
-                <button onClick={() => remove(q)} className="text-slate-400 hover:text-red-500" aria-label="Delete question">
-                  <Trash2 className="h-4 w-4" />
+                <button onClick={() => setShowImport(false)} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600" aria-label="Close import">
+                  <X className="h-4 w-4" />
                 </button>
-              </Card>
-            ))}
+              </div>
+
+              <div className="mt-4 overflow-hidden rounded-xl border border-slate-200">
+                <div className="flex items-center justify-between bg-slate-800 px-4 py-2">
+                  <span className="text-xs font-semibold text-slate-300">Template format</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(QUESTION_IMPORT_TEMPLATE).catch(() => {})
+                    }}
+                    className="inline-flex items-center gap-1 rounded-md bg-white/10 px-2 py-1 text-xs font-medium text-white transition-colors hover:bg-white/20"
+                  >
+                    <ClipboardCopy className="h-3 w-3" /> Copy template
+                  </button>
+                </div>
+                <pre className="overflow-x-auto bg-slate-900 p-4 text-xs leading-relaxed text-slate-300">{QUESTION_IMPORT_TEMPLATE}</pre>
+              </div>
+
+              <div className="mt-4">
+                <label className={labelCls}>Paste your questions here</label>
+                <Textarea
+                  rows={8}
+                  placeholder={'Type: MCQ\nMarks: 2\nQuestion: Your question here?\nA) Option one\nB) Option two\nCorrect: A\n\n---\n\nType: Descriptive\nMarks: 5\nQuestion: Explain your answer.'}
+                  value={importText}
+                  onChange={(e) => {
+                    setImportText(e.target.value)
+                    setParsed(null)
+                    setParseErrors([])
+                  }}
+                  className="font-mono text-xs"
+                />
+              </div>
+
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <Button type="button" variant="secondary" onClick={runParse} disabled={!importText.trim()}>
+                  <CheckCircle2 className="h-4 w-4" /> Parse &amp; preview
+                </Button>
+                {parsed && (
+                  <span className="text-sm font-medium text-slate-600">
+                    {parsed.length} question{parsed.length === 1 ? '' : 's'} detected
+                  </span>
+                )}
+              </div>
+
+              {parseErrors.length > 0 && (
+                <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                  <p className="font-semibold">Skipped {parseErrors.length} block{parseErrors.length === 1 ? '' : 's'}:</p>
+                  <ul className="mt-1 list-inside list-disc text-xs">
+                    {parseErrors.map((e, i) => <li key={i}>{e}</li>)}
+                  </ul>
+                </div>
+              )}
+
+              {parsed && parsed.length > 0 && (
+                <div className="mt-4 space-y-2">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Preview — review before importing</p>
+                  {parsed.map((p, i) => (
+                    <div key={i} className="flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-3">
+                      <span className={`mt-0.5 shrink-0 rounded-md px-2 py-0.5 text-xs font-bold ${
+                        p.type === 'mcq' ? 'bg-violet-100 text-violet-700' : 'bg-amber-100 text-amber-700'
+                      }`}>
+                        {p.type === 'mcq' ? 'MCQ' : 'Desc'}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-medium text-slate-900">{p.text}</p>
+                        <p className="mt-0.5 text-xs text-slate-500">
+                          {p.marks} mark{p.marks === 1 ? '' : 's'}
+                          {p.type === 'mcq' && ` · ${p.options.length} options · correct: ${String.fromCharCode(65 + p.correct_option_index)}`}
+                        </p>
+                      </div>
+                      <button
+                        onClick={() => setParsed(parsed.filter((_, j) => j !== i))}
+                        className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-500"
+                        aria-label="Remove from import"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  ))}
+                  <Button onClick={importQuestions} disabled={importing || parsed.length === 0} className="mt-2">
+                    {importing ? (
+                      <><Loader2 className="h-4 w-4 animate-spin" /> Importing…</>
+                    ) : (
+                      <><FileUp className="h-4 w-4" /> Import {parsed.length} question{parsed.length === 1 ? '' : 's'}</>
+                    )}
+                  </Button>
+                </div>
+              )}
+            </Card>
+          )}
+
+          {/* Question list */}
+          <div className="space-y-3">
+            {questions.length === 0 && (
+              <EmptyState title="No questions yet" message="Add MCQ or descriptive questions to this exam." />
+            )}
+            {questions.map((q, i) => {
+              const c = Q_COLORS[i % Q_COLORS.length]
+              const ts = TYPE_STYLE[q.type] ?? TYPE_STYLE.descriptive
+              return (
+                <div
+                  key={q.id}
+                  className="group relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition-all hover:shadow-md"
+                >
+                  <div className={`absolute inset-y-0 left-0 w-1.5 bg-gradient-to-b ${c.bar}`} />
+                  <div className="flex items-start justify-between gap-4 pl-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className={`rounded-lg px-2.5 py-1 text-xs font-bold ${c.badge}`}>Q{i + 1}</span>
+                        <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ${ts.cls}`}>
+                          <ts.Icon className="h-3 w-3" /> {ts.label}
+                        </span>
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
+                          <Award className="h-3 w-3" /> {q.marks} marks
+                        </span>
+                      </div>
+                      <p className="mt-2.5 text-sm font-medium leading-relaxed text-slate-900">{q.text}</p>
+                      {q.type === 'mcq' && q.options && (
+                        <ul className="mt-3 space-y-1.5">
+                          {q.options.map((o, j) => {
+                            const correct = j === q.correct_option_index
+                            return (
+                              <li
+                                key={j}
+                                className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm ${
+                                  correct ? 'bg-emerald-50 font-semibold text-emerald-800' : 'text-slate-600'
+                                }`}
+                              >
+                                <span className={`flex h-5 w-5 items-center justify-center rounded text-[11px] font-bold ${
+                                  correct ? 'bg-emerald-500 text-white' : 'bg-slate-100 text-slate-500'
+                                }`}>
+                                  {String.fromCharCode(65 + j)}
+                                </span>
+                                {o}
+                                {correct && <CheckCircle2 className="ml-auto h-4 w-4 text-emerald-500" />}
+                              </li>
+                            )
+                          })}
+                        </ul>
+                      )}
+                    </div>
+                    <button
+                      onClick={() => remove(q)}
+                      className="shrink-0 rounded-lg p-2 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-500"
+                      aria-label="Delete question"
+                      title="Delete question"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+              )
+            })}
           </div>
         </>
       )}
