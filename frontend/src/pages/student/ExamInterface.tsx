@@ -55,6 +55,7 @@ export default function ExamInterface() {
   const [current, setCurrent] = useState(0)
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  const [showConfirm, setShowConfirm] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [camStatus, setCamStatus] = useState<string>('initializing')
   const [camEvent, setCamEvent] = useState<string | null>(null)
@@ -156,8 +157,10 @@ export default function ExamInterface() {
     persist(q.id, { ...prev, flagged: !prev.flagged })
   }
 
-  const submit = async () => {
-    if (!window.confirm('Submit your exam? You cannot change answers afterwards.')) return
+  const submit = () => setShowConfirm(true)
+
+  const doSubmit = async () => {
+    setShowConfirm(false)
     setSubmitting(true)
     try {
       await api.post(`/attempts/${attemptId}/submit`)
@@ -481,6 +484,64 @@ export default function ExamInterface() {
           </div>
         </div>
       </div>
+
+      {/* Submit confirmation modal */}
+      {showConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <div className="flex items-center gap-3 border-b border-slate-100 bg-gradient-to-r from-amber-50 to-orange-50 px-6 py-4">
+              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-100 text-amber-600">
+                <AlertTriangle className="h-5 w-5" />
+              </span>
+              <div>
+                <h3 className="font-bold text-slate-900">Submit your exam?</h3>
+                <p className="text-xs text-slate-500">This action cannot be undone</p>
+              </div>
+            </div>
+            <div className="px-6 py-5">
+              <p className="text-sm leading-relaxed text-slate-600">
+                You <strong>cannot change answers afterwards</strong>. Once submitted, your exam is finalized and sent for evaluation.
+              </p>
+              <div className="mt-4 grid grid-cols-3 gap-2 text-center">
+                <div className="rounded-xl bg-emerald-50 px-3 py-2.5">
+                  <p className="text-lg font-bold text-emerald-600">{answeredCount}</p>
+                  <p className="text-[10px] font-semibold uppercase tracking-wide text-emerald-600/70">Answered</p>
+                </div>
+                <div className="rounded-xl bg-amber-50 px-3 py-2.5">
+                  <p className="text-lg font-bold text-amber-600">{flaggedCount}</p>
+                  <p className="text-[10px] font-semibold uppercase tracking-wide text-amber-600/70">Flagged</p>
+                </div>
+                <div className="rounded-xl bg-red-50 px-3 py-2.5">
+                  <p className="text-lg font-bold text-red-600">{questions.length - answeredCount}</p>
+                  <p className="text-[10px] font-semibold uppercase tracking-wide text-red-600/70">Unanswered</p>
+                </div>
+              </div>
+              {questions.length - answeredCount > 0 && (
+                <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs font-medium text-amber-700">
+                  You still have {questions.length - answeredCount} unanswered question{questions.length - answeredCount === 1 ? '' : 's'}.
+                </p>
+              )}
+            </div>
+            <div className="flex gap-3 border-t border-slate-100 bg-slate-50/60 px-6 py-4">
+              <button
+                onClick={() => setShowConfirm(false)}
+                disabled={submitting}
+                className="flex-1 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 transition-all hover:bg-slate-50 disabled:opacity-50"
+              >
+                Keep writing
+              </button>
+              <button
+                onClick={doSubmit}
+                disabled={submitting}
+                className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-red-500 to-rose-600 px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-red-600/25 transition-all hover:brightness-110 disabled:opacity-50"
+              >
+                {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                {submitting ? 'Submitting…' : 'Yes, submit exam'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

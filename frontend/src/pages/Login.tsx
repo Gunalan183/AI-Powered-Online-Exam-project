@@ -3,6 +3,21 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Eye, EyeOff, Loader2, Lock, Mail, ShieldAlert } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import AuthShell from '../components/AuthShell'
+import type { Role } from '../types'
+
+const ROLE_PREFIXES: Record<Role, string[]> = {
+  admin: ['/admin'],
+  faculty: ['/faculty', '/monitoring/faculty'],
+  student: ['/student'],
+}
+
+function canAccess(role: Role, path: string): boolean {
+  if (path === '/dashboard') return true
+  if (role === 'admin' && (path === '/monitoring' || path.startsWith('/monitoring/'))) {
+    return !path.startsWith('/monitoring/faculty')
+  }
+  return ROLE_PREFIXES[role].some((p) => path === p || path.startsWith(p + '/'))
+}
 
 export default function Login() {
   const { login } = useAuth()
@@ -21,9 +36,11 @@ export default function Login() {
     setError(null)
     setSubmitting(true)
     try {
-      await login(email, password)
-      // Role-based landing decided after user state updates; navigate via /dashboard redirect.
-      navigate(from ?? '/dashboard', { replace: true })
+      const user = await login(email, password)
+      // Honor the originally requested page only if this role can access it;
+      // otherwise fall back to the role dashboard via /dashboard redirect.
+      const target = from && canAccess(user.role, from) ? from : '/dashboard'
+      navigate(target, { replace: true })
     } catch {
       setError('Invalid email or password, or your account is deactivated.')
     } finally {

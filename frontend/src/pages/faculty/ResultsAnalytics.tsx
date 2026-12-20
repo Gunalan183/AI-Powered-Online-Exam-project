@@ -2,18 +2,16 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Award,
   BarChart3,
-  CheckCircle2,
   ChevronDown,
   ClipboardList,
-  Loader2,
   Percent,
-  Send,
   ShieldAlert,
   TrendingUp,
   Users,
 } from 'lucide-react'
 import api from '../../services/api'
-import { Button, EmptyState } from '../../components/ui'
+import { EmptyState } from '../../components/ui'
+import ResultRows, { type AttemptReport, type QuestionBreakdown } from './ResultRows'
 import type { Exam as ExamType, ExamResult } from '../../types/exam'
 
 interface ExamReport {
@@ -45,6 +43,10 @@ export default function ResultsAnalytics() {
   const [report, setReport] = useState<ExamReport | null>(null)
   const [results, setResults] = useState<ExamResult[]>([])
   const [publishing, setPublishing] = useState<string | null>(null)
+  const [reviewId, setReviewId] = useState<string | null>(null)
+  const [reports, setReports] = useState<Record<string, AttemptReport>>({})
+  const [descMarks, setDescMarks] = useState<Record<string, string>>({})
+  const [scoringId, setScoringId] = useState<string | null>(null)
 
   useEffect(() => {
     api.get<ExamType[]>('/exams').then((r) => {
@@ -68,6 +70,51 @@ export default function ResultsAnalytics() {
       load()
     } finally {
       setPublishing(null)
+    }
+  }
+
+  const toggleReview = async (r: ExamResult) => {
+    if (reviewId === r.id) {
+      setReviewId(null)
+      return
+    }
+    setReviewId(r.id)
+    if (!reports[r.id]) {
+      try {
+        const res = await api.get<AttemptReport>(`/reports/attempts/${r.attempt_id}`)
+        setReports((prev) => ({ ...prev, [r.id]: res.data }))
+      } catch {
+        setReports((prev) => ({ ...prev, [r.id]: { questions: [], result: null } }))
+      }
+    }
+  }
+
+  const awardDescriptive = async (r: ExamResult, q: QuestionBreakdown) => {
+    const marks = Number(descMarks[`${r.id}:${q.question_id}`] ?? '')
+    if (!Number.isFinite(marks) || marks < 0 || marks > q.marks) return
+    setScoringId(`${r.id}:${q.question_id}`)
+    try {
+      await api.post(`/results/${r.id}/descriptive-score`, null, { params: { marks } })
+      setReports((prev) => {
+        const rep = prev[r.id]
+        if (!rep?.result) return prev
+        return {
+          ...prev,
+          [r.id]: {
+            ...rep,
+            result: {
+              ...rep.result,
+              marks_obtained: rep.result.marks_obtained + marks,
+              percentage: rep.result.total_marks
+                ? Math.round(((rep.result.marks_obtained + marks) / rep.result.total_marks) * 10000) / 100
+                : rep.result.percentage,
+            },
+          },
+        }
+      })
+      load()
+    } finally {
+      setScoringId(null)
     }
   }
 
@@ -272,41 +319,19 @@ export default function ResultsAnalytics() {
                     </thead>
                     <tbody>
                       {results.map((r) => (
-                        <tr key={r.id} className="border-b border-slate-50 transition-colors last:border-0 hover:bg-slate-50/60">
-                          <td className="px-5 py-3">
-                            <span className="font-mono text-xs text-slate-500">…{r.student_id.slice(-8)}</span>
-                          </td>
-                          <td className="px-5 py-3 font-medium text-slate-700">
-                            {r.marks_obtained}<span className="text-slate-400">/{r.total_marks}</span>
-                          </td>
-                          <td className="px-5 py-3">
-                            <div className="flex items-center gap-2">
-                              <div className="h-1.5 w-16 overflow-hidden rounded-full bg-slate-100">
-                                <div
-                                  className={`h-full rounded-full ${r.percentage >= 60 ? 'bg-emerald-500' : r.percentage >= 35 ? 'bg-amber-500' : 'bg-red-500'}`}
-                                  style={{ width: `${Math.min(100, r.percentage)}%` }}
-                                />
-                              </div>
-                              <span className="font-bold text-slate-800">{r.percentage}%</span>
-                            </div>
-                          </td>
-                          <td className="px-5 py-3">
-                            <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide ${
-                              r.published ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'
-                            }`}>
-                              {r.published ? <CheckCircle2 className="h-3 w-3" /> : <Loader2 className="h-3 w-3" />}
-                              {r.published ? 'Published' : 'Draft'}
-                            </span>
-                          </td>
-                          <td className="px-5 py-3 text-right">
-                            {!r.published && (
-                              <Button variant="secondary" disabled={publishing === r.id} onClick={() => publish(r)}>
-                                {publishing === r.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-                                Publish
-                              </Button>
-                            )}
-                          </td>
-                        </tr>
+                        <ResultRows
+                          key={r.id}
+                          r={r}
+                          expanded={reviewId === r.id}
+                          report={reports[r.id]}
+                          publishing={publishing === r.id}
+                          scoringId={scoringId}
+                          descMarks={descMarks}
+                          setDescMarks={setDescMarks}
+                          onToggle={() => toggleReview(r)}
+                          onPublish={() => publish(r)}
+                          onAward={(q) => awardDescriptive(r, q)}
+                        />
                       ))}
                     </tbody>
                   </table>

@@ -56,6 +56,12 @@ class ExamUpdate(BaseModel):
     status: ExamStatus | None = None
 
 
+class ExamRescheduleRequest(BaseModel):
+    start_time: datetime
+    end_time: datetime
+    student_ids: list[str] = Field(min_length=1)
+
+
 class ExamOut(BaseModel):
     id: str
     title: str

@@ -11,12 +11,16 @@ import {
   GraduationCap,
   ListChecks,
   Loader2,
+  RefreshCcw,
   RotateCcw,
+  Search,
   Send,
   Users,
+  X,
 } from 'lucide-react'
 import api from '../../services/api'
 import { Button, EmptyState } from '../../components/ui'
+import type { User } from '../../types'
 import type { Exam as ExamType } from '../../types/exam'
 
 const STATUS_STYLE: Record<string, { cls: string; dot: string; label: string }> = {
@@ -27,12 +31,30 @@ const STATUS_STYLE: Record<string, { cls: string; dot: string; label: string }> 
 
 type Filter = 'all' | 'live' | 'upcoming' | 'closed'
 
+function toLocalInput(iso: string) {
+  const d = new Date(iso)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+const labelCls = 'mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-500'
+
 export default function ExamSchedule() {
   const navigate = useNavigate()
   const [exams, setExams] = useState<ExamType[]>([])
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [filter, setFilter] = useState<Filter>('all')
+
+  // Reschedule dialog state
+  const [rescheduleFor, setRescheduleFor] = useState<ExamType | null>(null)
+  const [rsStart, setRsStart] = useState('')
+  const [rsEnd, setRsEnd] = useState('')
+  const [rsStudents, setRsStudents] = useState<User[]>([])
+  const [rsSelected, setRsSelected] = useState<Set<string>>(new Set())
+  const [rsQuery, setRsQuery] = useState('')
+  const [rsBusy, setRsBusy] = useState(false)
+  const [rsError, setRsError] = useState<string | null>(null)
 
   const load = useCallback(() => {
     api.get<ExamType[]>('/exams').then((r) => setExams(r.data)).catch((e) => setError(e.response?.data?.detail ?? e.message))
@@ -71,6 +93,55 @@ export default function ExamSchedule() {
       setError(detail ?? 'Update failed')
     } finally {
       setBusy(null)
+    }
+  }
+
+  const openReschedule = (exam: ExamType) => {
+    const start = new Date(new Date(exam.end_time).getTime() + 86400000)
+    const end = new Date(start.getTime() + exam.duration_minutes * 60000)
+    setRsStart(toLocalInput(start.toISOString()))
+    setRsEnd(toLocalInput(end.toISOString()))
+    setRsSelected(new Set(exam.assigned_student_ids))
+    setRsQuery('')
+    setRsError(null)
+    setRescheduleFor(exam)
+    api.get<User[]>('/users/directory', { params: { role: 'student' } })
+      .then((r) => setRsStudents(r.data))
+      .catch(() => setRsStudents([]))
+  }
+
+  const rsFiltered = useMemo(() => {
+    const q = rsQuery.trim().toLowerCase()
+    if (!q) return rsStudents
+    return rsStudents.filter((s) => s.name.toLowerCase().includes(q) || s.email.toLowerCase().includes(q))
+  }, [rsStudents, rsQuery])
+
+  const rsToggle = (id: string) => {
+    setRsSelected((s) => {
+      const next = new Set(s)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const submitReschedule = async () => {
+    if (!rescheduleFor) return
+    setRsBusy(true)
+    setRsError(null)
+    try {
+      await api.post(`/exams/${rescheduleFor.id}/reschedule`, {
+        start_time: new Date(rsStart).toISOString(),
+        end_time: new Date(rsEnd).toISOString(),
+        student_ids: [...rsSelected],
+      })
+      setRescheduleFor(null)
+      load()
+    } catch (err: unknown) {
+      const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail
+      setRsError(detail ?? 'Reschedule failed')
+    } finally {
+      setRsBusy(false)
     }
   }
 
@@ -200,19 +271,24 @@ export default function ExamSchedule() {
 
                   <div className="flex items-center gap-2">
                     {e.status !== 'published' && e.status !== 'closed' && (
-                      <Button variant="secondary" disabled={busy === e.id} onClick={() => setStatus(e, 'published')}>
+                      <Button variant="primary" disabled={busy === e.id} onClick={() => setStatus(e, 'published')}>
                         {busy === e.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} Publish
                       </Button>
                     )}
                     {e.status === 'published' && (
-                      <Button variant="secondary" disabled={busy === e.id} onClick={() => setStatus(e, 'closed')}>
+                      <Button variant="danger" disabled={busy === e.id} onClick={() => setStatus(e, 'closed')}>
                         {busy === e.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />} Close
                       </Button>
                     )}
                     {e.status === 'closed' && (
-                      <Button variant="ghost" disabled={busy === e.id} onClick={() => setStatus(e, 'draft')}>
-                        {busy === e.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />} Reopen as draft
-                      </Button>
+                      <>
+                        <Button variant="primary" disabled={busy === e.id} onClick={() => openReschedule(e)}>
+                          {busy === e.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCcw className="h-4 w-4" />} Reschedule
+                        </Button>
+                        <Button variant="ghost" disabled={busy === e.id} onClick={() => setStatus(e, 'draft')}>
+                          {busy === e.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />} Reopen as draft
+                        </Button>
+                      </>
                     )}
                     <button
                       onClick={() => navigate(`/faculty/exams/${e.id}/questions`)}
@@ -227,6 +303,91 @@ export default function ExamSchedule() {
               </div>
             )
           })}
+        </div>
+      )}
+
+      {/* Reschedule dialog */}
+      {rescheduleFor && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm" onClick={() => !rsBusy && setRescheduleFor(null)}>
+          <div
+            className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">Reschedule exam</h2>
+                <p className="text-sm text-slate-500">
+                  Creates a new draft exam from <span className="font-semibold text-slate-700">{rescheduleFor.title}</span> — same questions, new schedule, selected students only.
+                </p>
+              </div>
+              <button onClick={() => setRescheduleFor(null)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-600">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="grid gap-4 overflow-y-auto p-6 sm:grid-cols-2">
+              <div>
+                <label className={labelCls}>Opens at</label>
+                <input required type="datetime-local" value={rsStart} onChange={(e) => setRsStart(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm shadow-sm focus:border-primary-500 focus:outline-none focus:ring-4 focus:ring-primary-500/15" />
+              </div>
+              <div>
+                <label className={labelCls}>Closes at</label>
+                <input required type="datetime-local" value={rsEnd} onChange={(e) => setRsEnd(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm shadow-sm focus:border-primary-500 focus:outline-none focus:ring-4 focus:ring-primary-500/15" />
+              </div>
+              <div className="sm:col-span-2">
+                <div className="flex items-center justify-between">
+                  <label className={labelCls + ' mb-0'}>
+                    <span className="flex items-center gap-1"><Users className="h-3 w-3" /> Select students ({rsSelected.size})</span>
+                  </label>
+                </div>
+                <div className="relative mt-2">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <input
+                    value={rsQuery}
+                    onChange={(e) => setRsQuery(e.target.value)}
+                    placeholder="Search students…"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-sm shadow-sm focus:border-primary-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-primary-500/15"
+                  />
+                </div>
+                <div className="mt-2 max-h-56 space-y-1 overflow-y-auto rounded-xl border border-slate-200 p-2">
+                  {rsFiltered.length === 0 && (
+                    <p className="px-2 py-4 text-center text-sm text-slate-500">No students found.</p>
+                  )}
+                  {rsFiltered.map((s) => {
+                    const checked = rsSelected.has(s.id)
+                    return (
+                      <label
+                        key={s.id}
+                        className={`flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2 transition-colors ${checked ? 'bg-primary-50' : 'hover:bg-slate-50'}`}
+                      >
+                        <input type="checkbox" checked={checked} onChange={() => rsToggle(s.id)} className="h-4 w-4 rounded border-slate-300 text-primary-600 focus:ring-primary-500" />
+                        <span className="min-w-0 flex-1">
+                          <span className={`block truncate text-sm font-medium ${checked ? 'text-primary-800' : 'text-slate-700'}`}>{s.name}</span>
+                          <span className="block truncate text-xs text-slate-400">{s.email}</span>
+                        </span>
+                      </label>
+                    )
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {rsError && (
+              <div className="mx-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">{rsError}</div>
+            )}
+
+            <div className="flex items-center justify-end gap-3 border-t border-slate-100 px-6 py-4">
+              <Button variant="secondary" onClick={() => setRescheduleFor(null)} disabled={rsBusy}>Cancel</Button>
+              <Button
+                variant="primary"
+                disabled={rsBusy || rsSelected.size === 0 || !rsStart || !rsEnd}
+                onClick={submitReschedule}
+              >
+                {rsBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCcw className="h-4 w-4" />}
+                {rsBusy ? 'Creating…' : 'Create rescheduled exam'}
+              </Button>
+            </div>
+          </div>
         </div>
       )}
     </div>

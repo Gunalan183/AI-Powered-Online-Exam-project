@@ -182,6 +182,8 @@ def attempt_report(attempt_id: str, user: dict = Depends(get_current_user)):
             "answer": ans.get("answer") if ans else None,
             "flagged_for_review": ans.get("flagged_for_review", False) if ans else False,
         }
+        if q["type"] == "mcq":
+            entry["options"] = q.get("options", [])
         if reveal_correctness and q["type"] == "mcq":
             entry["correct_option_index"] = q.get("correct_option_index")
             entry["is_correct"] = (

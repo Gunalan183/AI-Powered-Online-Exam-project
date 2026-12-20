@@ -11,6 +11,7 @@ from app.schemas.exam import (
     AssignmentOut,
     ExamCreate,
     ExamOut,
+    ExamRescheduleRequest,
     ExamUpdate,
     QuestionCreate,
     QuestionOut,
@@ -187,6 +188,78 @@ def update_exam(exam_id: str, payload: ExamUpdate, user: dict = Depends(get_curr
     )
     audit(user, "exam.update", EXAMS, {"exam_id": exam_id, "fields": list(updates)})
     return _exam_out(updated)
+
+
+@router.post("/{exam_id}/reschedule", response_model=ExamOut, status_code=status.HTTP_201_CREATED)
+def reschedule_exam(exam_id: str, payload: ExamRescheduleRequest, user: dict = Depends(get_current_user)):
+    """Clone a closed exam into a new draft exam with a new schedule and a
+    manually selected set of students. Attempts/results stay on the old exam."""
+    exam = _get_exam_or_404(exam_id)
+    if not _can_manage_exam(user, exam):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+    if exam["status"] != "closed":
+        raise HTTPException(status_code=400, detail="Only closed exams can be rescheduled")
+    if payload.end_time <= payload.start_time:
+        raise HTTPException(status_code=400, detail="end_time must be after start_time")
+
+    db = get_db()
+    now = utcnow()
+
+    src = serialize_doc(exam)
+    doc = {
+        "title": src["title"],
+        "description": src.get("description"),
+        "faculty_id": src["faculty_id"],
+        "duration_minutes": src["duration_minutes"],
+        "total_marks": src["total_marks"],
+        "start_time": payload.start_time,
+        "end_time": payload.end_time,
+        "negative_marking": src.get("negative_marking", 0.0),
+        "randomize_questions": src.get("randomize_questions", False),
+        "randomize_options": src.get("randomize_options", False),
+        "assigned_student_ids": [],
+        "question_ids": [],
+        "status": "draft",
+        "rescheduled_from": exam_id,
+        "created_at": now,
+    }
+    result = db[EXAMS].insert_one(doc)
+    new_exam_id = str(result.inserted_id)
+
+    # Clone questions so the new exam owns its own copies
+    old_questions = list(db[QUESTIONS].find({"exam_id": exam_id}).sort("order", 1))
+    new_question_ids: list[str] = []
+    for q in old_questions:
+        qd = serialize_doc(q)
+        qd.pop("id", None)
+        qd.pop("_id", None)
+        qd["exam_id"] = new_exam_id
+        qd["created_at"] = now
+        qres = db[QUESTIONS].insert_one(qd)
+        new_question_ids.append(str(qres.inserted_id))
+    if new_question_ids:
+        db[EXAMS].update_one({"_id": result.inserted_id}, {"$set": {"question_ids": new_question_ids}})
+        doc["question_ids"] = new_question_ids
+
+    # Validate and assign selected students
+    valid = [s for s in payload.student_ids if ObjectId.is_valid(s)]
+    existing = {
+        str(u["_id"])
+        for u in db["users"].find({"_id": {"$in": [ObjectId(s) for s in valid]}, "role": "student"})
+    }
+    if not existing:
+        db[EXAMS].delete_one({"_id": result.inserted_id})
+        db[QUESTIONS].delete_many({"exam_id": new_exam_id})
+        raise HTTPException(status_code=400, detail="No valid students selected")
+    _assign_students(db, new_exam_id, list(existing))
+    db[EXAMS].update_one(
+        {"_id": result.inserted_id},
+        {"$set": {"assigned_student_ids": sorted(existing)}},
+    )
+    doc["assigned_student_ids"] = sorted(existing)
+
+    audit(user, "exam.reschedule", EXAMS, {"source_exam_id": exam_id, "new_exam_id": new_exam_id})
+    return _exam_out(doc)
 
 
 @router.delete("/{exam_id}", status_code=status.HTTP_204_NO_CONTENT)

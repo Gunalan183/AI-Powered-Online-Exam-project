@@ -76,7 +76,16 @@ export default function ManageQuestions() {
   }, [loadExams])
 
   useEffect(() => {
-    if (!examId) return
+    if (!examId) {
+      setExam(null)
+      setQuestions([])
+      setError(null)
+      setShowForm(false)
+      setShowImport(false)
+      setParsed(null)
+      setParseErrors([])
+      return
+    }
     api.get<ExamType>(`/exams/${examId}`).then((r) => setExam(r.data)).catch(() => setError('Exam not found'))
     loadQuestions(examId)
   }, [examId, loadQuestions])
@@ -177,53 +186,82 @@ export default function ManageQuestions() {
             </div>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
-            {exams.map((e, i) => {
-              const c = Q_COLORS[i % Q_COLORS.length]
-              const statusCls =
-                e.status === 'published'
-                  ? 'bg-emerald-100 text-emerald-700'
-                  : e.status === 'draft'
-                    ? 'bg-amber-100 text-amber-700'
-                    : 'bg-slate-100 text-slate-600'
-              return (
-                <button
-                  key={e.id}
-                  onClick={() => pickExam(e.id)}
-                  className="group relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-lg"
-                >
-                  <div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${c.bar}`} />
-                  <div className="flex items-start justify-between gap-3">
-                    <h3 className="font-semibold text-slate-900 group-hover:text-primary-700">{e.title}</h3>
-                    <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${statusCls}`}>{e.status}</span>
-                  </div>
-                  <div className="mt-3 flex flex-wrap gap-2 text-xs">
-                    <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 font-medium text-slate-600">
-                      <ListChecks className="h-3 w-3" /> {e.question_ids.length} questions
-                    </span>
-                    <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 font-medium text-slate-600">
-                      <Clock className="h-3 w-3" /> {e.duration_minutes} min
-                    </span>
-                    <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 font-medium text-slate-600">
-                      <Award className="h-3 w-3" /> {e.total_marks} marks
-                    </span>
-                  </div>
-                </button>
-              )
-            })}
-          </div>
-          {exams.length === 0 && (
+          {exams.length === 0 ? (
             <EmptyState title="No exams yet" message="Create your first examination to add questions." />
+          ) : (
+            <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-md">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="bg-slate-800 text-xs font-semibold uppercase tracking-wider text-white">
+                    <th className="px-5 py-3.5">Examination</th>
+                    <th className="px-5 py-3.5">Status</th>
+                    <th className="px-5 py-3.5 text-center">Questions</th>
+                    <th className="px-5 py-3.5 text-center">Duration</th>
+                    <th className="px-5 py-3.5 text-center">Marks</th>
+                    <th className="px-5 py-3.5 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {exams.map((e, i) => {
+                    const c = Q_COLORS[i % Q_COLORS.length]
+                    const statusCls =
+                      e.status === 'published'
+                        ? 'bg-emerald-100 text-emerald-700 ring-emerald-200'
+                        : e.status === 'draft'
+                          ? 'bg-amber-100 text-amber-700 ring-amber-200'
+                          : 'bg-slate-100 text-slate-600 ring-slate-200'
+                    return (
+                      <tr key={e.id} className={`group transition-colors hover:bg-primary-50/50 ${i % 2 === 1 ? 'bg-slate-50/60' : ''}`}>
+                        <td className="px-5 py-3.5">
+                          <div className="flex items-center gap-3">
+                            <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br ${c.bar} text-xs font-bold text-white shadow-sm`}>
+                              {e.title.split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase()}
+                            </span>
+                            <span className="font-semibold text-slate-900 group-hover:text-primary-700">{e.title}</span>
+                          </div>
+                        </td>
+                        <td className="px-5 py-3.5">
+                          <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ring-1 ${statusCls}`}>{e.status}</span>
+                        </td>
+                        <td className="px-5 py-3.5 text-center">
+                          <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold ${c.badge}`}>
+                            <ListChecks className="h-3.5 w-3.5" /> {e.question_ids.length}
+                          </span>
+                        </td>
+                        <td className="px-5 py-3.5 text-center">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-cyan-50 px-2.5 py-1 text-xs font-bold text-cyan-700 ring-1 ring-cyan-200">
+                            <Clock className="h-3.5 w-3.5" /> {e.duration_minutes} min
+                          </span>
+                        </td>
+                        <td className="px-5 py-3.5 text-center">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700 ring-1 ring-emerald-200">
+                            <Award className="h-3.5 w-3.5" /> {e.total_marks}
+                          </span>
+                        </td>
+                        <td className="px-5 py-3.5 text-right">
+                          <Button variant="primary" className="px-3 py-1.5 text-xs" onClick={() => pickExam(e.id)}>
+                            <FileQuestion className="h-3.5 w-3.5" /> Edit questions
+                          </Button>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
           )}
         </>
       ) : (
         <>
           {/* Back + header */}
           <button
-            onClick={() => navigate('/faculty/questions')}
+            onClick={() => {
+              if (window.history.state?.idx > 0) navigate(-1)
+              else navigate('/faculty/questions')
+            }}
             className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 transition-colors hover:text-slate-900"
           >
-            <ArrowLeft className="h-4 w-4" /> All examinations
+            <ArrowLeft className="h-4 w-4" /> Back
           </button>
 
           <div className="mb-6 flex flex-wrap items-center justify-between gap-4">

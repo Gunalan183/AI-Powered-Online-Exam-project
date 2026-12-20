@@ -5,7 +5,7 @@ import type { AuthResponse, Role, User } from '../types'
 interface AuthContextValue {
   user: User | null
   loading: boolean
-  login: (email: string, password: string) => Promise<void>
+  login: (email: string, password: string) => Promise<User>
   register: (name: string, email: string, password: string) => Promise<void>
   logout: () => void
   hasRole: (...roles: Role[]) => boolean
@@ -39,6 +39,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (email: string, password: string) => {
       const res = await api.post<AuthResponse>('/auth/login', { email, password })
       applyAuth(res.data)
+      return res.data.user
     },
     [applyAuth],
   )

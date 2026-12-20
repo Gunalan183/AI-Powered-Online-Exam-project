@@ -5,6 +5,7 @@ import {
   BookOpenCheck,
   CalendarClock,
   CalendarX2,
+  CheckCircle2,
   CircleDot,
   Clock,
   FileText,
@@ -13,32 +14,38 @@ import {
   Timer,
 } from 'lucide-react'
 import api from '../../services/api'
-import type { Exam as ExamType } from '../../types/exam'
+import type { Attempt, Exam as ExamType } from '../../types/exam'
 
-type Filter = 'all' | 'open' | 'upcoming' | 'closed'
+type StatusKey = 'open' | 'upcoming' | 'closed' | 'completed'
+type Filter = StatusKey | 'all'
 
-function windowStatus(e: ExamType): { key: 'open' | 'upcoming' | 'closed'; label: string } {
+function windowStatus(e: ExamType): { key: Exclude<StatusKey, 'completed'>; label: string } {
   const now = Date.now()
   if (now < new Date(e.start_time).getTime()) return { key: 'upcoming', label: 'Upcoming' }
   if (now > new Date(e.end_time).getTime()) return { key: 'closed', label: 'Closed' }
   return { key: 'open', label: 'Open now' }
 }
 
-const STATUS_STYLE = {
+const COMPLETED_STATUSES = new Set(['submitted', 'auto_submitted', 'terminated'])
+
+const STATUS_STYLE: Record<StatusKey, string> = {
   open: 'bg-emerald-50 text-emerald-700 ring-emerald-600/20 dark:bg-emerald-950/60 dark:text-emerald-300',
   upcoming: 'bg-blue-50 text-blue-700 ring-blue-600/20 dark:bg-blue-950/60 dark:text-blue-300',
   closed: 'bg-slate-100 text-slate-500 ring-slate-400/30 dark:bg-slate-800 dark:text-slate-400',
-} as const
+  completed: 'bg-violet-50 text-violet-700 ring-violet-600/20 dark:bg-violet-950/60 dark:text-violet-300',
+}
 
 const FILTERS: { key: Filter; label: string }[] = [
   { key: 'all', label: 'All' },
   { key: 'open', label: 'Open now' },
   { key: 'upcoming', label: 'Upcoming' },
   { key: 'closed', label: 'Closed' },
+  { key: 'completed', label: 'Completed' },
 ]
 
 export default function AvailableExams() {
   const [exams, setExams] = useState<ExamType[]>([])
+  const [attempts, setAttempts] = useState<Attempt[]>([])
   const [error, setError] = useState<string | null>(null)
   const [filter, setFilter] = useState<Filter>('all')
 
@@ -46,17 +53,37 @@ export default function AvailableExams() {
     api.get<ExamType[]>('/exams')
       .then((r) => setExams(r.data))
       .catch((e) => setError(e.response?.data?.detail ?? e.message))
+    api.get<Attempt[]>('/attempts/mine')
+      .then((r) => setAttempts(r.data))
+      .catch(() => {})
   }, [])
 
+  // Latest attempt status per exam
+  const attemptByExam = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const a of attempts) {
+      if (!map.has(a.exam_id)) map.set(a.exam_id, a.attempt_status)
+    }
+    return map
+  }, [attempts])
+
+  const examStatus = (e: ExamType): { key: StatusKey; label: string } => {
+    const st = attemptByExam.get(e.id)
+    if (st && COMPLETED_STATUSES.has(st)) return { key: 'completed', label: 'Completed' }
+    return windowStatus(e)
+  }
+
   const counts = useMemo(() => {
-    const c: Record<Filter, number> = { all: exams.length, open: 0, upcoming: 0, closed: 0 }
-    for (const e of exams) c[windowStatus(e).key]++
+    const c: Record<Filter, number> = { all: exams.length, open: 0, upcoming: 0, closed: 0, completed: 0 }
+    for (const e of exams) c[examStatus(e).key]++
     return c
-  }, [exams])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [exams, attemptByExam])
 
   const visible = useMemo(
-    () => (filter === 'all' ? exams : exams.filter((e) => windowStatus(e).key === filter)),
-    [exams, filter],
+    () => (filter === 'all' ? exams : exams.filter((e) => examStatus(e).key === filter)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [exams, filter, attemptByExam],
   )
 
   return (
@@ -119,30 +146,37 @@ export default function AvailableExams() {
       ) : (
         <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
           {visible.map((e) => {
-            const w = windowStatus(e)
-            const isOpen = w.key === 'open'
+            const st = examStatus(e)
+            const isOpen = st.key === 'open'
+            const isCompleted = st.key === 'completed'
             return (
               <Link
                 key={e.id}
-                to={`/student/exams/${e.id}/instructions`}
+                to={isCompleted ? '/student/results' : `/student/exams/${e.id}/instructions`}
                 className={`group relative flex flex-col overflow-hidden rounded-2xl border bg-white p-5 transition-all duration-300 hover:-translate-y-1 hover:shadow-xl dark:bg-slate-900 ${
-                  isOpen
-                    ? 'border-emerald-200 hover:border-emerald-300 hover:shadow-emerald-100/60 dark:border-emerald-900/50 dark:hover:border-emerald-800'
-                    : 'border-slate-200 hover:border-primary-300 hover:shadow-primary-100/60 dark:border-slate-800 dark:hover:border-primary-800'
+                  isCompleted
+                    ? 'border-violet-200 hover:border-violet-300 hover:shadow-violet-100/60 dark:border-violet-900/50 dark:hover:border-violet-800'
+                    : isOpen
+                      ? 'border-emerald-200 hover:border-emerald-300 hover:shadow-emerald-100/60 dark:border-emerald-900/50 dark:hover:border-emerald-800'
+                      : 'border-slate-200 hover:border-primary-300 hover:shadow-primary-100/60 dark:border-slate-800 dark:hover:border-primary-800'
                 }`}
               >
                 {/* Top accent */}
                 <div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${
-                  isOpen ? 'from-emerald-400 to-teal-500' : w.key === 'upcoming' ? 'from-blue-400 to-violet-500' : 'from-slate-300 to-slate-400 dark:from-slate-600 dark:to-slate-500'
+                  isCompleted ? 'from-violet-400 to-purple-500' : isOpen ? 'from-emerald-400 to-teal-500' : st.key === 'upcoming' ? 'from-blue-400 to-violet-500' : 'from-slate-300 to-slate-400 dark:from-slate-600 dark:to-slate-500'
                 } opacity-0 transition-opacity group-hover:opacity-100`} />
 
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-primary-500/10 to-violet-500/10 text-primary-600 ring-1 ring-primary-500/15 dark:text-primary-400">
                     <FileText className="h-5 w-5" />
                   </div>
-                  <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 ${STATUS_STYLE[w.key]}`}>
-                    <CircleDot className={`h-3 w-3 ${isOpen ? 'animate-pulse' : ''}`} />
-                    {w.label}
+                  <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 ${STATUS_STYLE[st.key]}`}>
+                    {isCompleted ? (
+                      <CheckCircle2 className="h-3 w-3" />
+                    ) : (
+                      <CircleDot className={`h-3 w-3 ${isOpen ? 'animate-pulse' : ''}`} />
+                    )}
+                    {st.label}
                   </span>
                 </div>
 
@@ -188,11 +222,13 @@ export default function AvailableExams() {
                 </div>
 
                 <span className={`mt-4 inline-flex items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-sm font-semibold transition-all ${
-                  isOpen
-                    ? 'bg-gradient-to-r from-emerald-500 to-teal-600 text-white shadow-md shadow-emerald-500/25 group-hover:brightness-110'
-                    : 'bg-slate-100 text-slate-700 group-hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:group-hover:bg-slate-700'
+                  isCompleted
+                    ? 'bg-gradient-to-r from-violet-500 to-purple-600 text-white shadow-md shadow-violet-500/25 group-hover:brightness-110'
+                    : isOpen
+                      ? 'bg-gradient-to-r from-emerald-500 to-teal-600 text-white shadow-md shadow-emerald-500/25 group-hover:brightness-110'
+                      : 'bg-slate-100 text-slate-700 group-hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:group-hover:bg-slate-700'
                 }`}>
-                  {isOpen ? 'Start exam' : 'View details'}
+                  {isCompleted ? 'View result' : isOpen ? 'Start exam' : 'View details'}
                   <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
                 </span>
               </Link>
